@@ -9,6 +9,9 @@ import { InteractionLayersProvider } from "@/components/interaction-layers";
 import { SettingsDialogProvider } from "@/components/settings/settings-dialog.tsx";
 import { cn } from "@/lib/utils";
 import { MobileConnectionBanner } from "./mobile-connection";
+import { haptic } from "./haptics";
+import { backWithTransition } from "./view-transition";
+import { useLessonSwipes } from "./swipe-nav";
 import { DESKTOP_SITE_KEY, MOBILE_ROOT, MobileRouteContext, toMobileHref } from "./mobile-routes";
 
 /**
@@ -19,6 +22,22 @@ import { DESKTOP_SITE_KEY, MOBILE_ROOT, MobileRouteContext, toMobileHref } from 
  */
 export function MobileAppShell({ pathname, children }: { pathname: string; children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
+	const [screen, setScreen] = useState<HTMLElement | null>(null);
+	const router = useRouter();
+	// Lessons: swipe from the left edge to go back (or to leave a pinned
+	// side-question tab), from the right edge to open a pinned one.
+	useLessonSwipes(screen, screenMotion(pathname) === "push", () => {
+		if (window.history.length > 1) router.back(); else router.push(MOBILE_ROOT);
+	});
+	// A short pulse when an answer or message is sent.
+	useEffect(() => {
+		const onClick = (event: MouseEvent) => {
+			const button = (event.target as Element | null)?.closest?.('button[type="submit"]');
+			if (button && !(button as HTMLButtonElement).disabled) haptic("pulse");
+		};
+		document.addEventListener("click", onClick, true);
+		return () => document.removeEventListener("click", onClick, true);
+	}, []);
 	useEffect(() => {
 		// Opening /m on purpose undoes an earlier "Desktop site" choice.
 		try { window.localStorage.removeItem(DESKTOP_SITE_KEY); } catch { /* storage unavailable */ }
@@ -30,9 +49,12 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 					<InteractionLayersProvider><SettingsDialogProvider>
 						<div ref={setContentRoot} data-mobile-root="" className="lh-mobile relative isolate flex min-h-dvh w-full min-w-0 flex-col">
 							{/* Entry motion per screen: lessons slide in, tab screens crossfade. */}
-							<div key={pathname} data-screen-motion={screenMotion(pathname)} className="lh-screen-enter flex min-h-dvh w-full min-w-0 flex-col">
+							<div key={pathname} ref={setScreen} data-screen-motion={screenMotion(pathname)} className="lh-screen-enter flex min-h-dvh w-full min-w-0 flex-col">
 								{children}
 							</div>
+							{/* One persistent tab bar for the list screens, so its
+							    highlight can glide between tabs. */}
+							{tabForPath(pathname) && <MobileTabBar active={tabForPath(pathname)!} />}
 						</div>
 						<MobileConnectionBanner />
 					</SettingsDialogProvider></InteractionLayersProvider>
@@ -83,7 +105,10 @@ export function MobileBackButton() {
 			type="button"
 			aria-label="Back to sessions"
 			data-testid="mobile-back"
-			onClick={() => (window.history.length > 1 ? router.back() : router.push(MOBILE_ROOT))}
+			onClick={() => {
+				haptic("tick");
+				backWithTransition(() => { if (window.history.length > 1) router.back(); else router.push(MOBILE_ROOT); });
+			}}
 			className="lh-no-drag -ml-1 flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
 		>
 			<ChevronLeftIcon className="size-5" />
@@ -96,11 +121,23 @@ const TABS = [
 	{ href: `${MOBILE_ROOT}/graph`, label: "Graph", icon: WaypointsIcon },
 	{ href: `${MOBILE_ROOT}/settings`, label: "Settings", icon: SettingsIcon },
 ] as const;
+export type MobileTab = (typeof TABS)[number]["label"];
 
-/** Bottom navigation for the list screens; lessons hide it and use the back button. */
-export function MobileTabBar({ active }: { active: (typeof TABS)[number]["label"] }) {
+/** The list screen a path belongs to; lessons have no tab bar. */
+export function tabForPath(pathname: string): MobileTab | null {
+	if (pathname === MOBILE_ROOT) return "Sessions";
+	if (pathname === `${MOBILE_ROOT}/graph`) return "Graph";
+	if (pathname === `${MOBILE_ROOT}/settings`) return "Settings";
+	return null;
+}
+
+/** Bottom navigation for the list screens; lessons hide it and use the back
+ *  button. A highlight pill springs to the chosen tab. */
+export function MobileTabBar({ active }: { active: MobileTab }) {
+	const index = TABS.findIndex((tab) => tab.label === active);
 	return (
-		<nav aria-label="Main" data-testid="mobile-tab-bar" className="lh-mobile-tabbar sticky bottom-0 z-30 flex shrink-0 border-t border-border bg-background/95 backdrop-blur">
+		<nav aria-label="Main" data-testid="mobile-tab-bar" className="lh-mobile-tabbar fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 backdrop-blur">
+			<span aria-hidden="true" className="lh-tab-pill" style={{ transform: `translateX(${index * 100}%)` }} />
 			{TABS.map(({ href, label, icon: Icon }) => (
 				<Link
 					key={href}
@@ -119,22 +156,22 @@ export function MobileTabBar({ active }: { active: (typeof TABS)[number]["label"
 	);
 }
 
-/** A list screen: a simple title header, scrolling body and the tab bar. */
-export function MobileScreen({ title, tab, actions, children, bodyClassName }: {
+/** A list screen: a simple title header and a scrolling body, above the
+ *  shell's tab bar. */
+export function MobileScreen({ title, actions, children, bodyClassName, bodyRef }: {
 	title: string;
-	tab: (typeof TABS)[number]["label"];
 	actions?: React.ReactNode;
 	children: React.ReactNode;
 	bodyClassName?: string;
+	bodyRef?: React.Ref<HTMLDivElement>;
 }) {
 	return (
-		<div className="flex h-dvh min-h-0 flex-col">
+		<div className="lh-tab-screen flex min-h-0 flex-col">
 			<header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
 				<h1 className="font-title text-2xl tracking-tight">{title}</h1>
 				<div className="ml-auto flex items-center gap-1">{actions}</div>
 			</header>
-			<div className={cn("relative min-h-0 flex-1 overflow-y-auto", bodyClassName)}>{children}</div>
-			<MobileTabBar active={tab} />
+			<div ref={bodyRef} className={cn("relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain", bodyClassName)}>{children}</div>
 		</div>
 	);
 }

@@ -87,7 +87,8 @@ import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
-import { useAppHref, useIsMobileRoute } from "@/components/mobile/mobile-routes";
+import { MOBILE_TAB_BAR_PX, useAppHref, useIsMobileRoute } from "@/components/mobile/mobile-routes";
+import { useBottomSheet } from "@/components/mobile/bottom-sheet";
 import {
 	ARROW_LENGTH_LADDER,
 	CHARGE_RANGE,
@@ -984,6 +985,9 @@ export function GraphView({
 	// Until the first successful /api/graph answer, the graph is unknown, not empty.
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [selected, setSelected] = useState<Selection | null>(null);
+	// Phone: node details are a draggable sheet above the tab bar; swiping
+	// it away deselects the node.
+	useBottomSheet({ enabled: mobile && selected !== null, sheetRef: cardRef, bottomInset: MOBILE_TAB_BAR_PX, onClosed: () => setSelected(null) });
 	// The latest snapshot for the renderer's click callbacks (they are
 	// constructed once, so they read through this ref, never a closure).
 	const snapshotRef = useRef<GraphSnapshot | null>(null);
@@ -1689,7 +1693,10 @@ export function GraphView({
 					// over home.tsx's drag surface (2026-09-17).
 					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
 				>
-					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+					{mobile && <div aria-hidden="true" data-sheet-drag="" className="lh-sheet-handle -mt-3 mb-1" />}
+					<div data-sheet-drag="">
+						<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+					</div>
 					{selected.sourceIds.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
 							<div className="text-xs text-muted-foreground">Sessions</div>
