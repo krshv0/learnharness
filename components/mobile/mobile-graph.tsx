@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
-import { MobileTabBar } from "./mobile-shell";
 
 /** /m/graph — the home knowledge graph (or the chains view when graph
  *  rendering is off), full screen above the tab bar. */
@@ -11,7 +10,7 @@ export function MobileGraph({ rendering }: { rendering: boolean }) {
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	return (
-		<div className="flex h-dvh min-h-0 flex-col">
+		<div className="lh-tab-screen flex min-h-0 flex-col">
 			<div className="lh-mobile-graph relative min-h-0 flex-1 overflow-hidden" data-testid="mobile-graph">
 				<main className="absolute inset-0">
 					{rendering ? (
@@ -26,7 +25,6 @@ export function MobileGraph({ rendering }: { rendering: boolean }) {
 					</div>
 				)}
 			</div>
-			<MobileTabBar active="Graph" />
 		</div>
 	);
 }

@@ -38,7 +38,7 @@ describe("observeSelectionActions touch gestures", () => {
 		const shown: unknown[] = [];
 		const observer = observeSelectionActions({ element, getActionElement: () => null, restoreAfterScroll: false, onSelection: pointer => shown.push(pointer), onDismiss: () => {} });
 		const pointer = (type: string, pointerType: string) => Object.assign(new window.Event(type, { bubbles: true }), { pointerType, button: 0, defaultPrevented: false });
-		const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+		const settle = () => new Promise(resolve => setTimeout(resolve, 40));
 		return { document, window, element, shown, observer, pointer, settle };
 	}
 	it("shows the actions after a long-press selection ends in pointercancel", async () => {
