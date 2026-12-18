@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isSelectionRectVisible, resolveSelectionActionPosition } from "../components/selection-actions.ts";
+import { parseHTML } from "linkedom";
+import { isSelectionRectVisible, observeSelectionActions, resolveSelectionActionPosition } from "../components/selection-actions.ts";
 
 const bounds = { left: 100, top: 50, right: 700, bottom: 650 };
 const viewport = { width: 1000, height: 800 };
@@ -26,5 +27,48 @@ describe("isSelectionRectVisible", () => {
 		assert.equal(isSelectionRectVisible(rect, [{ left: 0, top: 0, right: 100, bottom: 100 }]), true);
 		assert.equal(isSelectionRectVisible(rect, [{ left: 50, top: 0, right: 100, bottom: 100 }]), false);
 		assert.equal(isSelectionRectVisible(rect, [{ left: 0, top: 0, right: 100, bottom: 100 }, { left: 0, top: 20, right: 100, bottom: 30 }]), false);
+	});
+});
+
+describe("observeSelectionActions touch gestures", () => {
+	function setup() {
+		const { document, window } = parseHTML("<html><body><div id=\"t\"><p>Alpha beta</p></div></body></html>");
+		Object.assign(window, { setTimeout, clearTimeout, requestAnimationFrame: (cb: () => void) => setTimeout(cb, 0), cancelAnimationFrame: clearTimeout });
+		const element = document.getElementById("t") as unknown as HTMLElement;
+		const shown: unknown[] = [];
+		const observer = observeSelectionActions({ element, getActionElement: () => null, restoreAfterScroll: false, onSelection: pointer => shown.push(pointer), onDismiss: () => {} });
+		const pointer = (type: string, pointerType: string) => Object.assign(new window.Event(type, { bubbles: true }), { pointerType, button: 0, defaultPrevented: false });
+		const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+		return { document, window, element, shown, observer, pointer, settle };
+	}
+	it("shows the actions after a long-press selection ends in pointercancel", async () => {
+		const { window, element, shown, observer, pointer, settle } = setup();
+		element.querySelector("p")!.dispatchEvent(pointer("pointerdown", "touch"));
+		observer.selectionChanged();
+		await settle();
+		assert.equal(shown.length, 0, "still pressing: the browser owns the gesture");
+		window.dispatchEvent(pointer("pointercancel", "touch"));
+		observer.selectionChanged();
+		await settle();
+		assert.equal(shown.length, 1);
+		observer.dispose();
+	});
+	it("shows the actions after a touch pointerup", async () => {
+		const { document, element, shown, observer, pointer, settle } = setup();
+		element.querySelector("p")!.dispatchEvent(pointer("pointerdown", "touch"));
+		document.dispatchEvent(pointer("pointerup", "touch"));
+		observer.selectionChanged();
+		await settle();
+		assert.equal(shown.length, 1);
+		observer.dispose();
+	});
+	it("leaves mouse drags waiting for mouseup", async () => {
+		const { document, element, shown, observer, pointer, settle } = setup();
+		element.querySelector("p")!.dispatchEvent(pointer("pointerdown", "mouse"));
+		document.dispatchEvent(pointer("pointerup", "mouse"));
+		observer.selectionChanged();
+		await settle();
+		assert.equal(shown.length, 0);
+		observer.dispose();
 	});
 });

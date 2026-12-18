@@ -18,6 +18,7 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
+import { useAppHref } from "@/components/mobile/mobile-routes";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
@@ -119,10 +120,11 @@ export function DraftShell({
 }) {
 	const controller = useOptionalInteractionLayers();
 	const pathname = usePathname();
+	const appHref = useAppHref();
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
-	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/chat/new", viewKey: `/chat/new:${mode === "practice" ? "practice" : "teach"}`, bodyRef, frameRef, panelRef, panelView: ["draft", mode === "practice" ? "practice" : "teaching"] });
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === appHref("/chat/new"), viewKey: `/chat/new:${mode === "practice" ? "practice" : "teach"}`, bodyRef, frameRef, panelRef, panelView: ["draft", mode === "practice" ? "practice" : "teaching"] });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
 	// draft text (via the parent's onChange — the truth lives there); the
@@ -253,6 +255,7 @@ export function DraftShell({
 
 export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
 	const router = useRouter();
+	const appHref = useAppHref();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
@@ -335,7 +338,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal)
 			.then((target) => {
 				start.signal.throwIfAborted();
-				if (target) router.push(target);
+				if (target) router.push(appHref(target));
 				else { startingRef.current = null; setBusy(false); }
 			})
 			.catch(() => {

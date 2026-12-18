@@ -100,6 +100,7 @@ import { revealCitationSource } from "@/components/citation-source";
 import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useRouter } from "next/navigation";
+import { useAppHref } from "@/components/mobile/mobile-routes";
 import { PracticeDock } from "@/components/practice-dock";
 import { PluginProblemDockContent, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
@@ -333,8 +334,10 @@ export function Chat({
 	const pageFrameRef = useRef<HTMLDivElement>(null);
 	const rightPanelRef = useRef<HTMLElement>(null);
 	const pathname = usePathname();
+	// The same page also serves the phone route family (/m/chat/…).
+	const appHref = useAppHref();
 	const panelContextReader = useRef<(() => Extract<PluginPageActionContext, { surface: "session" }> | undefined) | undefined>(undefined);
-	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === `/chat/${encodeURIComponent(chatId)}`, viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === appHref(`/chat/${encodeURIComponent(chatId)}`), viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
 		panelView: ["session", chatId], readSessionPanel: () => panelContextReader.current?.() });
 	const { manager: pluginManager, snapshot: pluginSnapshot } = usePlugins();
 	const [, submissionChanged] = useState(0);
@@ -1240,10 +1243,10 @@ export function Chat({
 				scroll: context ? { scrollRef: context.scrollRef, stopScroll: context.stopScroll } : null,
 				citation,
 				currentChatId: chatId,
-				navigate: (href) => router.push(href),
+				navigate: (href) => router.push(appHref(href)),
 			});
 		},
-	}), [chatId, router]);
+	}), [chatId, router, appHref]);
 	useEffect(() => {
 		if (dictation.active) {
 			dictationWasActiveRef.current = true;
