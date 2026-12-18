@@ -18,5 +18,13 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 export default function MobileLayout({ children }: { children: React.ReactNode }) {
-	return children;
+	return (
+		<>
+			{/* React hoists these into <head>. The manifest is fetched with
+			    credentials so installs work behind an authenticating proxy. */}
+			<link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+			<meta name="mobile-web-app-capable" content="yes" />
+			{children}
+		</>
+	);
 }
