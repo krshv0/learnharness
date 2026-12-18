@@ -1,24 +1,46 @@
-// Codespaces preview proxy: :3000 → Next on 127.0.0.1:3001.
-// Sets Host to the Codespace's public name and X-Forwarded-Proto to https,
-// so LearnHarness sees the same origin the browser sends. Preview only.
+// Codespaces preview proxy: :3000 → Next on 127.0.0.1:3001. Preview only.
+//
+// The forwarded Codespaces address is https://<codespace>-3000.<domain>, but
+// requests reach this container as plain HTTP for "localhost". LearnHarness
+// refuses writes whose browser Origin differs from the address it was served
+// on. For requests whose Origin is this Codespace's own forwarded address, the
+// proxy restates the Origin as the local address Next sees, so the
+// same-origin check passes. Any other Origin is passed through unchanged and
+// still refused.
 import http from "node:http";
 import net from "node:net";
 
+const LISTEN_PORT = 3000;
 const TARGET_PORT = 3001;
-const PUBLIC_HOST = process.env.LH_PUBLIC_HOST;
+const LOCAL = `localhost:${LISTEN_PORT}`;
+const FORWARDING_DOMAIN = process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN || "app.github.dev";
+const CODESPACE = process.env.CODESPACE_NAME;
+
+function isOwnForwardedOrigin(value) {
+	if (typeof value !== "string") return false;
+	try {
+		const origin = new URL(value);
+		return origin.protocol === "https:"
+			&& origin.hostname.endsWith(`.${FORWARDING_DOMAIN}`)
+			&& (!CODESPACE || origin.hostname.startsWith(`${CODESPACE}-`));
+	} catch {
+		return false;
+	}
+}
 
 function headersFor(req) {
-	const headers = { ...req.headers };
-	if (PUBLIC_HOST) {
-		headers.host = PUBLIC_HOST;
-		headers["x-forwarded-host"] = PUBLIC_HOST;
-		headers["x-forwarded-proto"] = "https";
-	}
+	const headers = { ...req.headers, host: LOCAL };
+	delete headers["x-forwarded-host"];
+	delete headers["x-forwarded-proto"];
+	if (isOwnForwardedOrigin(req.headers.origin)) headers.origin = `http://${LOCAL}`;
 	return headers;
 }
 
 const server = http.createServer((req, res) => {
 	const upstream = http.request({ host: "127.0.0.1", port: TARGET_PORT, method: req.method, path: req.url, headers: headersFor(req) }, (up) => {
+		if (req.method !== "GET" && req.method !== "HEAD" && up.statusCode === 403) {
+			console.log(`403 ${req.method} ${req.url} origin=${req.headers.origin} host=${req.headers.host} sec-fetch-site=${req.headers["sec-fetch-site"]}`);
+		}
 		res.writeHead(up.statusCode ?? 502, up.headers);
 		up.pipe(res);
 	});
@@ -41,4 +63,4 @@ server.on("upgrade", (req, socket, head) => {
 	socket.on("error", () => upstream.destroy());
 });
 
-server.listen(3000, "0.0.0.0", () => console.log(`preview proxy :3000 → :${TARGET_PORT} as ${PUBLIC_HOST ?? "(local)"}`));
+server.listen(LISTEN_PORT, "0.0.0.0", () => console.log(`preview proxy :${LISTEN_PORT} → :${TARGET_PORT} (${CODESPACE ?? "no CODESPACE_NAME"})`));
