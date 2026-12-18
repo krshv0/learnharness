@@ -1,0 +1,46 @@
+"use client";
+
+import { createContext, useCallback, useContext } from "react";
+
+/**
+ * The phone route family (/m). Mobile pages are served by the same server
+ * and read the same records as the desktop routes; only the chrome differs.
+ * Shared components that navigate (chat, new session, activity links) map
+ * their desktop hrefs through useAppHref so a phone stays inside /m.
+ */
+export const MOBILE_ROOT = "/m";
+
+/** localStorage key: the learner chose the desktop site on a phone. */
+export const DESKTOP_SITE_KEY = "lh.desktopSite";
+
+export function isMobilePath(pathname: string | null | undefined): boolean {
+	return pathname === MOBILE_ROOT || !!pathname?.startsWith(`${MOBILE_ROOT}/`);
+}
+
+/** Desktop href → its /m counterpart. Unmapped routes are returned as-is. */
+export function toMobileHref(href: string): string {
+	if (isMobilePath(href.split(/[?#]/)[0])) return href;
+	if (href === "/" || href.startsWith("/?") || href.startsWith("/#")) return `${MOBILE_ROOT}${href.slice(1)}`;
+	if (href === "/chat" || href.startsWith("/chat/") || href.startsWith("/chat?")) return `${MOBILE_ROOT}${href}`;
+	return href;
+}
+
+/** /m href → its desktop counterpart (graph and settings live on home). */
+export function toDesktopHref(href: string): string {
+	if (!isMobilePath(href.split(/[?#]/)[0])) return href;
+	const rest = href.slice(MOBILE_ROOT.length);
+	if (rest.startsWith("/chat")) return rest;
+	return "/";
+}
+
+export const MobileRouteContext = createContext(false);
+
+export function useIsMobileRoute(): boolean {
+	return useContext(MobileRouteContext);
+}
+
+/** Maps app-internal hrefs into the current route family. */
+export function useAppHref(): (href: string) => string {
+	const mobile = useContext(MobileRouteContext);
+	return useCallback((href: string) => (mobile ? toMobileHref(href) : href), [mobile]);
+}

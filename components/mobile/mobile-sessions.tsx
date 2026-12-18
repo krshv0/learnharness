@@ -1,0 +1,131 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { DumbbellIcon, PlusIcon, SearchIcon } from "lucide-react";
+import type { ChatListItem } from "@/src/core";
+import { BrailleSpinner } from "@/components/braille-spinner";
+import { useServerEvent, useServerResync } from "@/components/server-events";
+import { sessionMeta } from "@/components/sidebar";
+import { cn } from "@/lib/utils";
+import { MOBILE_ROOT } from "./mobile-routes";
+import { MobileScreen, useOpenDesktopSite } from "./mobile-shell";
+
+type KindFilter = "all" | "teach" | "practice";
+
+/** Newest first, filtered by kind and a case-insensitive title search. */
+export function visibleSessions(chats: readonly ChatListItem[], kind: KindFilter, query: string): ChatListItem[] {
+	const needle = query.trim().toLowerCase();
+	return chats
+		.filter((c) => kind === "all" || (c.kind ?? "teach") === kind)
+		.filter((c) => !needle || c.title.toLowerCase().includes(needle))
+		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
+
+/** /m — every session on the server, the same list the desktop sidebar shows. */
+export function MobileSessions() {
+	const [chats, setChats] = useState<ChatListItem[] | null>(null);
+	const [failed, setFailed] = useState(false);
+	const [kind, setKind] = useState<KindFilter>("all");
+	const [query, setQuery] = useState("");
+	const inFlight = useRef(false);
+	const openDesktop = useOpenDesktopSite();
+
+	const refresh = useCallback(async () => {
+		if (inFlight.current) return;
+		inFlight.current = true;
+		try {
+			const res = await fetch("/api/chats", { cache: "no-store" });
+			if (!res.ok) throw new Error(`status ${res.status}`);
+			const body = (await res.json()) as { chats: ChatListItem[] };
+			setChats(body.chats);
+			setFailed(false);
+		} catch {
+			setFailed(true);
+			setChats((prev) => prev ?? []);
+		} finally {
+			inFlight.current = false;
+		}
+	}, []);
+
+	useEffect(() => { void refresh(); }, [refresh]);
+	useServerEvent("chats-changed", () => void refresh());
+	useServerEvent("turn-started", () => void refresh());
+	useServerEvent("turn-settled", () => void refresh());
+	useServerEvent("compaction-changed", () => void refresh());
+	useServerResync(() => void refresh());
+	// Coming back to the app after the phone slept: the event stream may have
+	// missed notifications, so re-read the list.
+	useEffect(() => {
+		const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+		document.addEventListener("visibilitychange", onVisible);
+		return () => document.removeEventListener("visibilitychange", onVisible);
+	}, [refresh]);
+
+	const shown = useMemo(() => (chats ? visibleSessions(chats, kind, query) : null), [chats, kind, query]);
+
+	return (
+		<MobileScreen
+			title="Sessions"
+			tab="Sessions"
+			actions={(
+				<button type="button" onClick={() => openDesktop("/")} className="rounded-md px-2 py-1 font-ui text-xs text-muted-foreground active:bg-accent">
+					Desktop site
+				</button>
+			)}
+		>
+			<div className="flex flex-col gap-3 px-4 pt-4">
+				<div className="grid grid-cols-2 gap-2">
+					<Link href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+						<PlusIcon className="size-4" aria-hidden="true" /> Teaching
+					</Link>
+					<Link href={`${MOBILE_ROOT}/chat/new?mode=practice`} data-testid="mobile-new-practice" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+						<DumbbellIcon className="size-4" aria-hidden="true" /> Practice
+					</Link>
+				</div>
+				<label className="flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-3">
+					<SearchIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+					<input
+						type="search"
+						value={query}
+						onChange={(e) => setQuery(e.target.value)}
+						placeholder="Search sessions"
+						aria-label="Search sessions"
+						className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+					/>
+				</label>
+				<div role="tablist" aria-label="Session kind" className="grid grid-cols-3 rounded-xl border border-border p-1">
+					{(["teach", "practice", "all"] as const).map((k) => (
+						<button
+							key={k}
+							type="button"
+							role="tab"
+							aria-selected={kind === k}
+							onClick={() => setKind(k)}
+							className={cn("min-h-9 rounded-lg font-ui text-xs uppercase tracking-wide", kind === k ? "bg-accent text-foreground" : "text-muted-foreground")}
+						>
+							{k === "teach" ? "Teaching" : k === "practice" ? "Practice" : "All"}
+						</button>
+					))}
+				</div>
+			</div>
+			{failed && <p role="alert" className="mx-4 mt-3 rounded-lg border border-destructive/50 px-3 py-2 text-sm text-destructive">Can&apos;t reach the LearnHarness server. Check that your computer is awake and Tailscale is connected.</p>}
+			<ul className="mt-2 pb-4" data-testid="mobile-session-list">
+				{shown === null && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">Loading…</li>}
+				{shown?.length === 0 && !failed && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">{query || kind !== "all" ? "No matching sessions." : "No sessions yet."}</li>}
+				{shown?.map((chat) => (
+					<li key={chat.id}>
+						<Link href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`} className="flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent">
+							<div className="min-w-0 flex-1">
+								<div className="truncate font-sans text-base text-foreground">{chat.title || "Untitled session"}</div>
+								<div className={cn("mt-0.5 font-ui text-xs", chat.pendingQuestion || chat.pendingProblem ? "text-primary" : "text-muted-foreground")}>{sessionMeta(chat)}</div>
+							</div>
+							{chat.busy && <BrailleSpinner className="shrink-0 text-muted-foreground" />}
+							{(chat.kind ?? "teach") === "practice" && <DumbbellIcon className="size-4 shrink-0 text-muted-foreground" aria-label="Practice" />}
+						</Link>
+					</li>
+				))}
+			</ul>
+		</MobileScreen>
+	);
+}

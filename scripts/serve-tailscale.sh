@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Serve LearnHarness to your own devices over Tailscale (macOS / Linux).
+#
+# Uses the desktop app's learning data (sessions, graph, settings, keys), so
+# the phone at /m and this computer see exactly the same records. Quit the
+# LearnHarness desktop app first: one server may own a data profile at a time.
+#
+#   scripts/serve-tailscale.sh           # http://<tailscale-ip>:3000/m
+#   scripts/serve-tailscale.sh --https   # https://<machine>.<tailnet>.ts.net/m via `tailscale serve`
+#   scripts/serve-tailscale.sh --build   # rebuild first (after pulling changes)
+#
+# Environment overrides: PORT, LH_DATA_DIR, LH_AUTH_FILE.
+# There is no login: anyone on your tailnet who can reach the port can use
+# the app. Keep the tailnet to your own devices.
+set -euo pipefail
+
+die() { echo "error: $*" >&2; exit 1; }
+
+cd "$(dirname "$0")/.."
+PORT="${PORT:-3000}"
+MODE=ip
+BUILD=0
+for arg in "$@"; do
+	case "$arg" in
+		--https) MODE=https ;;
+		--build) BUILD=1 ;;
+		-h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+		*) die "unknown option: $arg" ;;
+	esac
+done
+
+command -v tailscale >/dev/null || die "tailscale is not installed or not on PATH (https://tailscale.com/download)."
+command -v node >/dev/null || die "node is not installed."
+
+case "$(uname -s)" in
+	Darwin) APP_DIR="$HOME/Library/Application Support/LearnHarness" ;;
+	Linux) APP_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/LearnHarness" ;;
+	*) die "unsupported OS; on Windows use scripts/serve-tailscale.ps1." ;;
+esac
+export LH_DATA_DIR="${LH_DATA_DIR:-$APP_DIR/data}"
+export LH_AUTH_FILE="${LH_AUTH_FILE:-$APP_DIR/auth.json}"
+if [ ! -d "$LH_DATA_DIR" ]; then
+	echo "warning: no desktop learning data at $LH_DATA_DIR; a new, empty profile will be created there." >&2
+fi
+if pgrep -x LearnHarness >/dev/null 2>&1 || pgrep -f "LearnHarness.app/Contents/MacOS" >/dev/null 2>&1; then
+	die "the LearnHarness desktop app is running. Quit it first: two servers must not write the same learning data."
+fi
+
+if [ ! -d node_modules ]; then
+	echo "Installing dependencies…"
+	npm ci
+	npm run plugins:setup
+fi
+if [ "$BUILD" = 1 ] || [ ! -f .next/BUILD_ID ]; then
+	echo "Building…"
+	npm run build
+fi
+
+if [ "$MODE" = https ]; then
+	DNS_NAME="$(tailscale status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=(JSON.parse(s).Self?.DNSName??"").replace(/\.$/,"");if(!n)process.exit(1);console.log(n)})')" \
+		|| die "could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS certificates in the Tailscale admin console."
+	# The API accepts this host name only when it is listed explicitly.
+	export LH_ALLOWED_HOSTS="${LH_ALLOWED_HOSTS:+$LH_ALLOWED_HOSTS,}$DNS_NAME"
+	tailscale serve --bg "$PORT" >/dev/null
+	echo
+	echo "  Phone:    https://$DNS_NAME/m"
+	echo "  Computer: http://127.0.0.1:$PORT  (or the same https address)"
+	echo "  Stop sharing later with: tailscale serve --https=443 off"
+	echo
+	exec npx next start -H 127.0.0.1 -p "$PORT"
+fi
+
+HOST="$(tailscale ip -4 | head -n 1)"
+[ -n "$HOST" ] || die "Tailscale has no IPv4 address. Is it connected? Run: tailscale up"
+echo
+echo "  Phone:    http://$HOST:$PORT/m"
+echo "  Computer: http://$HOST:$PORT"
+echo
+exec npx next start -H "$HOST" -p "$PORT"

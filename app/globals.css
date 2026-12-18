@@ -1070,3 +1070,96 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	outline: 1px solid var(--border);
 	border-radius: 0.25rem;
 }
+
+/* ─── Phone routes (/m) ─────────────────────────────────────────────────
+   Everything below is scoped to .lh-mobile (MobileAppShell), so desktop
+   routes are unaffected. Layout-only overrides of shared components. */
+.lh-mobile {
+	-webkit-tap-highlight-color: transparent;
+}
+.lh-mobile-tabbar {
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Settings: full screen, section list as a horizontal strip above content. */
+.lh-mobile-settings .settings-dialog-pop {
+	width: 100%;
+	max-width: none;
+	height: 100%;
+	max-height: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	animation: none;
+}
+.lh-mobile-settings [data-settings-columns] {
+	flex-direction: column;
+}
+.lh-mobile-settings [data-settings-nav] {
+	width: auto;
+	flex-direction: row;
+	overflow-x: auto;
+	overflow-y: hidden;
+	border-right: 0;
+	border-bottom: 1px solid var(--border);
+	scrollbar-width: none;
+}
+.lh-mobile-settings [data-settings-nav] > div {
+	flex-shrink: 0;
+}
+.lh-mobile-settings [data-settings-nav] button {
+	white-space: nowrap;
+	min-height: 2.5rem;
+}
+.lh-mobile-settings [data-settings-nav] hr {
+	display: none;
+}
+
+/* Graph: keep the floating controls inside the screen; the search shrinks. */
+.lh-mobile-graph [data-graph-right-chrome] {
+	left: 0.5rem;
+	right: 0.5rem;
+	max-width: none;
+}
+.lh-mobile-graph [data-graph-right-chrome] > div:first-child {
+	max-width: 100%;
+	justify-content: flex-end;
+}
+
+/* Side questions: the floating window becomes a bottom sheet. Its inline
+   position/size come from drag/resize code, hence !important. Docking to
+   the right panel is a desktop layout, so the pin is hidden. */
+.lh-mobile [data-testid="side-thread-popover"] {
+	top: auto !important;
+	left: 0 !important;
+	right: 0 !important;
+	bottom: 0 !important;
+	width: auto !important;
+	height: auto !important;
+	min-height: 45dvh;
+	max-height: 80dvh;
+	border-radius: 1rem 1rem 0 0;
+	border-bottom: 0;
+	background-color: var(--background);
+	padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-side-resize],
+.lh-mobile [data-testid="side-thread-popover"] [data-side-pin] {
+	display: none;
+}
+
+/* A right panel remembered from the desktop (docked side question or a
+   plugin companion) opens as a full-screen layer instead of a column. */
+.lh-mobile [data-right-panel]:not([hidden]) {
+	position: fixed;
+	inset: 0;
+	z-index: 55;
+	width: 100% !important;
+	background-color: var(--background);
+}
+.lh-mobile [data-right-panel-inner] {
+	width: 100% !important;
+}
+.lh-mobile [aria-label="Resize right panel"] {
+	display: none;
+}

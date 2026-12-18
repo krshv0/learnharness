@@ -108,7 +108,18 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 	// captured its original owner before this listener). Don't dismiss here
 	// before it can claim the same event.
 	const keyDown = () => { pointerDown = false; };
-	const cancel = () => { if (shown || timer !== undefined || frame !== undefined || scrollTimer !== undefined) dismiss("cancel"); };
+	// Touch selection (long-press, then drag the handles) ends in
+	// pointercancel or a touch pointerup, never a mouseup: release the
+	// gesture so the following selectionchange events can show the actions.
+	const touchEnd = (event: PointerEvent) => {
+		if (event.pointerType === "mouse") return;
+		pointerDown = false;
+		gesture = false;
+	};
+	const cancel = (event?: Event) => {
+		if (event && "pointerType" in event) touchEnd(event as PointerEvent);
+		if (shown || timer !== undefined || frame !== undefined || scrollTimer !== undefined) dismiss("cancel");
+	};
 	const contextMenu = () => dismiss("interaction");
 	const focusIn = (event: FocusEvent) => { if (shown && !onAction(event.target)) dismiss("interaction"); };
 	const scroll = () => {
@@ -121,6 +132,7 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 
 	document.addEventListener("pointerdown", pointerDownCapture, true);
 	document.addEventListener("mouseup", mouseUp, true);
+	document.addEventListener("pointerup", touchEnd, true);
 	document.addEventListener("keydown", keyDown, true);
 	document.addEventListener("focusin", focusIn, true);
 	element.addEventListener("contextmenu", contextMenu);
@@ -139,6 +151,7 @@ export function observeSelectionActions({ element, getActionElement, restoreAfte
 			clearPending(); clearScroll();
 			document.removeEventListener("pointerdown", pointerDownCapture, true);
 			document.removeEventListener("mouseup", mouseUp, true);
+			document.removeEventListener("pointerup", touchEnd, true);
 			document.removeEventListener("keydown", keyDown, true);
 			document.removeEventListener("focusin", focusIn, true);
 			element.removeEventListener("contextmenu", contextMenu);

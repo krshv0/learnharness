@@ -34,6 +34,8 @@ import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { InteractionLayersProvider, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
+import { MobileAppShell, MobileBackButton, PhoneRedirect } from "@/components/mobile/mobile-shell";
+import { isMobilePath, useIsMobileRoute } from "@/components/mobile/mobile-routes";
 
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
@@ -221,6 +223,7 @@ const sidebarToggleFootprint = (open: boolean) => cn("sidebar-motion h-9 shrink-
  * in a separate paint layer without adding a second control or drag mask. */
 export function SidebarToggleSpacer() {
 	const { open } = useSidebar();
+	if (useIsMobileRoute()) return null;
 	return <span aria-hidden="true" className={sidebarToggleFootprint(open)} />;
 }
 
@@ -238,6 +241,8 @@ export function SidebarToggleSpacer() {
  *  no popping in either direction. */
 export function SidebarToggle() {
 	const { open, toggle } = useSidebar();
+	// Phone routes have no sidebar: the header slot becomes "back to sessions".
+	if (useIsMobileRoute()) return <MobileBackButton />;
 	return (
 		<span className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
 			<Hint label="Open sidebar" action="toggle-sidebar">
@@ -303,7 +308,7 @@ export function timeAgo(iso: string, now = new Date()): string {
  *  typography round 5): it informed no decision — clutter. messageCount
  *  still rides the API payload, so this is a one-line flip back if it's
  *  ever wanted. */
-function sessionMeta(chat: ChatListItem): string {
+export function sessionMeta(chat: ChatListItem): string {
 	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
 	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
 	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
@@ -1213,8 +1218,10 @@ function SessionsSidebar() {
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
+	if (isMobilePath(pathname)) return <MobileAppShell pathname={pathname}>{children}</MobileAppShell>;
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
+		<PhoneRedirect pathname={pathname} />
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
 				<SessionsSidebar />
