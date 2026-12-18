@@ -5,9 +5,13 @@
 # the phone at /m and this computer see exactly the same records. Quit the
 # LearnHarness desktop app first: one server may own a data profile at a time.
 #
-#   scripts/serve-tailscale.sh           # http://<tailscale-ip>:3000/m
-#   scripts/serve-tailscale.sh --https   # https://<machine>.<tailnet>.ts.net/m via `tailscale serve`
+#   scripts/serve-tailscale.sh           # https://<machine>.<tailnet>.ts.net/m via `tailscale serve`
+#   scripts/serve-tailscale.sh --http    # http://<tailscale-ip>:3000/m (no dictation, no app install)
 #   scripts/serve-tailscale.sh --build   # rebuild first (after pulling changes)
+#
+# HTTPS (the default) needs MagicDNS and HTTPS Certificates enabled in the
+# Tailscale admin console (DNS page). Browsers allow the microphone and full
+# app install only on HTTPS pages.
 #
 # Environment overrides: PORT, LH_DATA_DIR, LH_AUTH_FILE.
 # There is no login: anyone on your tailnet who can reach the port can use
@@ -18,13 +22,14 @@ die() { echo "error: $*" >&2; exit 1; }
 
 cd "$(dirname "$0")/.."
 PORT="${PORT:-3000}"
-MODE=ip
+MODE=https
 BUILD=0
 for arg in "$@"; do
 	case "$arg" in
 		--https) MODE=https ;;
+		--http) MODE=ip ;;
 		--build) BUILD=1 ;;
-		-h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+		-h|--help) sed -n '2,19p' "$0"; exit 0 ;;
 		*) die "unknown option: $arg" ;;
 	esac
 done
@@ -58,16 +63,23 @@ fi
 
 if [ "$MODE" = https ]; then
 	DNS_NAME="$(tailscale status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=(JSON.parse(s).Self?.DNSName??"").replace(/\.$/,"");if(!n)process.exit(1);console.log(n)})')" \
-		|| die "could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS certificates in the Tailscale admin console."
+		|| die "could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS Certificates in the Tailscale admin console, or run with --http."
 	# The API accepts this host name only when it is listed explicitly.
 	export LH_ALLOWED_HOSTS="${LH_ALLOWED_HOSTS:+$LH_ALLOWED_HOSTS,}$DNS_NAME"
-	tailscale serve --bg "$PORT" >/dev/null
+	tailscale serve --bg "$PORT" >/dev/null \
+		|| die "tailscale serve failed. Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with --http."
+	# tailscale serve → a loopback proxy that restates https (scripts/https-forwarding-proxy.mjs) → Next.
+	NEXT_PORT=$((PORT + 1))
+	LH_PUBLIC_HOST="$DNS_NAME" LH_PROXY_PORT="$PORT" LH_NEXT_PORT="$NEXT_PORT" node scripts/https-forwarding-proxy.mjs &
+	PROXY_PID=$!
+	trap 'kill "$PROXY_PID" 2>/dev/null || true' EXIT INT TERM
 	echo
 	echo "  Phone:    https://$DNS_NAME/m"
-	echo "  Computer: http://127.0.0.1:$PORT  (or the same https address)"
+	echo "  Computer: https://$DNS_NAME  (or http://127.0.0.1:$NEXT_PORT on this computer)"
 	echo "  Stop sharing later with: tailscale serve --https=443 off"
 	echo
-	exec npx next start -H 127.0.0.1 -p "$PORT"
+	npx next start -H 127.0.0.1 -p "$NEXT_PORT"
+	exit $?
 fi
 
 HOST="$(tailscale ip -4 | head -n 1)"

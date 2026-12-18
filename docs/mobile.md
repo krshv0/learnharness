@@ -13,7 +13,8 @@ Models run wherever the server runs. If you use the [Claude Code CLI](claude-cod
 ## Start the server
 
 1. **Quit the LearnHarness desktop app.** Only one server may own a data profile at a time; the scripts refuse to start while the app is running.
-2. Run the script from the repository root:
+2. In the Tailscale admin console, under **DNS**, enable **MagicDNS** and **HTTPS Certificates** (once).
+3. Run the script from the repository root:
 
    ```sh
    scripts/serve-tailscale.sh             # macOS / Linux
@@ -24,27 +25,19 @@ Models run wherever the server runs. If you use the [Claude Code CLI](claude-cod
    ```
 
    The first run installs dependencies and builds the app. Add `--build` (`-Build` on Windows) after pulling new changes.
-3. The script uses the desktop app's learning data and keys (`LearnHarness/data` and `LearnHarness/auth.json` in the app's profile folder) and prints the addresses to open:
-   - **Phone:** `http://<tailscale-ip>:3000/m`
-   - **Computer:** the same host without `/m`, in your browser.
+4. The script uses the desktop app's learning data and keys (`LearnHarness/data` and `LearnHarness/auth.json` in the app's profile folder) and prints the addresses to open:
+   - **Phone:** `https://<machine>.<tailnet>.ts.net/m`
+   - **Computer:** the same address without `/m`, in your browser.
 
 On a phone, opening any desktop address (such as `/` or `/chat/<id>`) redirects to the matching `/m` page. **Desktop site** on the Sessions screen switches that device back to the desktop layout; opening `/m` again undoes it.
 
-To add the phone app to your home screen, open the phone address in Chrome, then choose **Add to Home screen** from the menu.
+To install the phone app, open the phone address in Chrome, then choose **Add to Home screen** (or **Install app**) from the menu. It opens full screen, in your theme's colors.
 
-## HTTPS mode (dictation and the installed app)
+## HTTPS and plain mode
 
-Browsers allow the microphone, and fully installable home-screen apps, only on secure (HTTPS) pages. Plain `http://<tailscale-ip>` pages work for everything else.
+The script serves over HTTPS by default, because browsers allow the microphone (dictation), and full installation, only on secure pages. It shares the port through `tailscale serve` with your machine's Tailscale certificate, adds the machine's `ts.net` name to `LH_ALLOWED_HOSTS`, and runs a small loopback proxy (`scripts/https-forwarding-proxy.mjs`) that tells the server the request arrived over HTTPS, so saving and sending are accepted. The address stays shared after you stop the server; turn it off with `tailscale serve --https=443 off`.
 
-To serve over HTTPS with a Tailscale certificate:
-
-1. In the Tailscale admin console, under **DNS**, enable **MagicDNS** and **HTTPS Certificates**.
-2. Start with `scripts/serve-tailscale.sh --https` (`-Https` on Windows).
-3. Open `https://<machine>.<tailnet>.ts.net/m` on the phone.
-
-The script shares the port through `tailscale serve` and adds the machine's `ts.net` name to `LH_ALLOWED_HOSTS`. It stays shared after you stop the server; turn it off with `tailscale serve --https=443 off`.
-
-If, in HTTPS mode, saving or sending fails with "Cross-site requests to the LearnHarness API are not allowed", the proxy did not report the HTTPS protocol to the server. Use the plain IP mode instead. To dictate in the plain mode on Android, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure` in Chrome on the phone, add the phone address (for example `http://100.101.102.103:3000`), enable the flag, and relaunch Chrome.
+If you can't enable HTTPS certificates, start with `--http` (`-Http` on Windows) and open `http://<tailscale-ip>:3000/m`. Everything except dictation and full installation works. To dictate in plain mode on Android, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure` in Chrome on the phone, add the phone address (for example `http://100.101.102.103:3000`), enable the flag, and relaunch Chrome.
 
 ## Security
 
@@ -55,19 +48,24 @@ The server has **no login**. Anyone who can reach the port can read every sessio
 | Screen | Contents |
 | --- | --- |
 | Sessions (`/m`) | All sessions, search, Teaching/Practice filter, and buttons to start a new teaching or practice session. |
-| Lesson (`/m/chat/<id>`) | The full session view: streaming, questions and problems, thinking fields, plans, model and thinking choices, and dictation (with HTTPS). Select text, then **Ask** or **Cite**; side questions open as a bottom sheet. |
-| Graph (`/m/graph`) | The knowledge graph or chains view, with touch pan and zoom. |
+| Lesson (`/m/chat/<id>`) | The full session view: streaming, questions and problems, thinking fields, plans, model and thinking choices, dictation (with HTTPS), and attachments from the paperclip. Select text, then **Ask** or **Cite**; side questions open as a bottom sheet. **Pin** turns a side question into a full-screen tab with a **Lesson / Side question** switcher. The plan and diagrams support pinch to zoom and double-tap. |
+| Graph (`/m/graph`) | The knowledge graph or chains view: pinch and drag to move around, tap a node for its details, and the corner button to fit the whole graph. |
 | Settings (`/m/settings`) | Every settings section. |
+
+A banner says when the phone can't reach your computer, and the app refreshes everything once it can again, or when you come back to it after a while.
+
+## Attachments from the phone
+
+The paperclip opens Android's picker (files, camera, photos). Each picked file, of any type and up to 25 MB, is uploaded to your computer and kept in the learning-data folder under `uploads/<year-month>/`. It is then attached like a file on the computer, and the agent reads it with its usual tools. If you restrict the agent's file access to listed folders (Settings → Agent → Tools), the uploads folder stays readable. Uploaded files are not deleted automatically.
 
 Not available from the phone yet:
 
-- **Attaching photos or files.** Attachments are file paths on the computer running the server, so a file picked on the phone cannot reach the agent.
 - **Community plugin pages and right-panel companions** are not adapted to the phone layout.
 - **Picking graph propositions for practice** from the graph screen. Start practice sessions from Sessions instead.
 
 ## On the computer while serving
 
-Use the browser address the script printed. The desktop app's own extras are not available in a browser: attaching files by dragging them in, in-app updates, and subscription sign-ins handled by the desktop app (ChatGPT and other built-in subscription connections). Browser mode keeps its own subscription connection files, so connect those again in Settings if you use them. API keys, custom endpoints, Claude Code and every saved setting carry over.
+Use the browser address the script printed. The desktop app's own extras are not available in a browser: attaching files by their path (dragging them in, or choosing a folder; the paperclip uploads a copy instead), in-app updates, and subscription sign-ins handled by the desktop app (ChatGPT and other built-in subscription connections). Browser mode keeps its own subscription connection files, so connect those again in Settings if you use them. API keys, custom endpoints, Claude Code and every saved setting carry over.
 
 Stop the server (Ctrl+C) before opening the desktop app again.
 

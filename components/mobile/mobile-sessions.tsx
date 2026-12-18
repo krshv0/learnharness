@@ -76,10 +76,10 @@ export function MobileSessions() {
 		>
 			<div className="flex flex-col gap-3 px-4 pt-4">
 				<div className="grid grid-cols-2 gap-2">
-					<Link href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+					<Link href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
 						<PlusIcon className="size-4" aria-hidden="true" /> Teaching
 					</Link>
-					<Link href={`${MOBILE_ROOT}/chat/new?mode=practice`} data-testid="mobile-new-practice" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+					<Link href={`${MOBILE_ROOT}/chat/new?mode=practice`} data-testid="mobile-new-practice" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
 						<DumbbellIcon className="size-4" aria-hidden="true" /> Practice
 					</Link>
 				</div>
@@ -102,7 +102,7 @@ export function MobileSessions() {
 							role="tab"
 							aria-selected={kind === k}
 							onClick={() => setKind(k)}
-							className={cn("min-h-9 rounded-lg font-ui text-xs uppercase tracking-wide", kind === k ? "bg-accent text-foreground" : "text-muted-foreground")}
+							className={cn("min-h-9 rounded-lg font-ui text-xs uppercase tracking-wide transition-colors duration-200", kind === k ? "bg-accent text-foreground" : "text-muted-foreground")}
 						>
 							{k === "teach" ? "Teaching" : k === "practice" ? "Practice" : "All"}
 						</button>
@@ -113,9 +113,9 @@ export function MobileSessions() {
 			<ul className="mt-2 pb-4" data-testid="mobile-session-list">
 				{shown === null && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">Loading…</li>}
 				{shown?.length === 0 && !failed && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">{query || kind !== "all" ? "No matching sessions." : "No sessions yet."}</li>}
-				{shown?.map((chat) => (
-					<li key={chat.id}>
-						<Link href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`} className="flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent">
+				{shown?.map((chat, index) => (
+					<li key={chat.id} className="lh-list-enter" style={{ animationDelay: `${Math.min(index, 12) * 24}ms` }}>
+						<Link href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`} className="lh-press-soft flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent">
 							<div className="min-w-0 flex-1">
 								<div className="truncate font-sans text-base text-foreground">{chat.title || "Untitled session"}</div>
 								<div className={cn("mt-0.5 font-ui text-xs", chat.pendingQuestion || chat.pendingProblem ? "text-primary" : "text-muted-foreground")}>{sessionMeta(chat)}</div>

@@ -23,6 +23,7 @@ import { Hint } from "@/components/ui/hint";
 import { useAppearance } from "@/components/settings/appearance";
 import { InteractionLayerOwner } from "./interaction-layers";
 import { PageSurfaceFrame, usePageSurfaceLayer } from "./page-surface-frame";
+import { useTouchZoom } from "./touch-zoom";
 
 /**
  * PLAN BLOCKS — the plan lives in the chat (wave 4): persisted
@@ -691,8 +692,19 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 	const [panning, setPanning] = useState(false);
 	const dragRef = useRef<{ pointerId: number; px: number; py: number; x: number; y: number; link: Element | null; moved: boolean } | null>(null);
 	const draggedLinkRef = useRef<Element | null>(null);
+	// Touch: two-finger pinch zooms and pans; double-tap zooms in (or back to fit).
+	const touch = useTouchZoom(viewportRef, {
+		zoom: (factor, focus) => { userAdjustedRef.current = true; setView((v) => zoomedGraphView(v, factor, fitZoom, focus, box, size)); },
+		pan: (dx, dy) => setView((v) => v.zoom <= fitZoom + 1e-9 ? v : { ...v, x: v.x + dx, y: v.y + dy }),
+		pinchStart: () => { dragRef.current = null; setPanning(true); },
+		pinchEnd: () => setPanning(false),
+		doubleTap: (focus) => {
+			userAdjustedRef.current = true;
+			setView((v) => v.zoom > fitZoom * 1.5 ? fitGraphView(box, size, fitZoom) : zoomedGraphView(v, 2.5, fitZoom, focus, box, size));
+		},
+	});
 	const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-		if (e.button !== 0) return;
+		if (e.button !== 0 || touch.pinching()) return;
 		const target = e.target as Element;
 		if (target.closest("button")) return;
 		draggedLinkRef.current = null;
@@ -710,7 +722,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 	};
 	const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
 		const d = dragRef.current;
-		if (!d || d.pointerId !== e.pointerId) return;
+		if (!d || d.pointerId !== e.pointerId || touch.pinching()) return;
 		const dx = e.clientX - d.px, dy = e.clientY - d.py;
 		if (d.link && !d.moved && dx === 0 && dy === 0) return;
 		d.moved = true;
@@ -800,7 +812,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode }: {
 						</div>
 						<PlanLayoutProbe probe={plan.probe} />
 						<div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-end justify-between gap-2">
-							<span className="min-w-0 text-xs text-muted-foreground/60">Drag to pan · scroll to zoom</span>
+							<span className="min-w-0 text-xs text-muted-foreground/60"><span className="lh-hint-fine">Drag to pan · scroll to zoom</span><span className="lh-hint-coarse">Pinch to zoom · double-tap to zoom in</span></span>
 							<div className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
 								<Hint label="Zoom out" side="bottom">
 									<button

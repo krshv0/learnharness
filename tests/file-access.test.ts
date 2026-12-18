@@ -328,3 +328,18 @@ describe("settings parsing and UI", () => {
 		assert.match(failed, /aria-checked="true"[^>]*aria-label="Restrict to listed folders"/);
 	});
 });
+
+describe("browser uploads under a restricted policy", () => {
+	it("keep attached uploads readable without opening the rest of the data folder", async () => {
+		const upload = path.join(data, "uploads", "2026-12", "ab12cd34", "photo-notes.md");
+		await write(upload, "uploaded marker\n");
+		try {
+			policy = { restricted: true, folders: [a] };
+			assert.ok(resolvePolicy().folders.includes(path.join(data, "uploads")));
+			assert.equal(guardSourcePath(upload), upload);
+			assert.throws(() => guardSourcePath(path.join(data, "chats", "session.json")), /outside the allowed folders/);
+		} finally {
+			await fs.rm(path.join(data, "uploads"), { recursive: true, force: true });
+		}
+	});
+});

@@ -1,3 +1,4 @@
+import { GraduationCapIcon, RouteIcon, ScanSearchIcon, type LucideIcon } from "lucide-react";
 import type { Phase3 } from "@/src/core";
 
 /**
@@ -38,6 +39,13 @@ const CHIP_LABEL: Record<Phase3, string> = {
  *  tooltip, not selectable, not interactive in any way — no pointer events
  *  at all, so it is part of the drag surface instead of a carved-out
  *  target. */
+const CHIP_ICON: Record<Phase3, LucideIcon> = { probe: ScanSearchIcon, plan: RouteIcon, teach: GraduationCapIcon };
+
+function PhaseIcon({ phase }: { phase: Phase3 }) {
+	const Icon = CHIP_ICON[phase];
+	return <Icon className="lh-chip-icon hidden size-4" aria-hidden="true" />;
+}
+
 export function PhaseChip({ phase }: { phase: Phase3 }) {
 	return (
 		<span
@@ -46,7 +54,9 @@ export function PhaseChip({ phase }: { phase: Phase3 }) {
 			aria-hidden="true"
 			className="pointer-events-none flex shrink-0 select-none items-center text-xs font-medium uppercase tracking-wide text-muted-foreground"
 		>
-			{CHIP_LABEL[phase]}
+			{/* Phone header (/m): the icon replaces the label (mobile CSS). */}
+			<PhaseIcon phase={phase} />
+			<span className="lh-chip-label">{CHIP_LABEL[phase]}</span>
 		</span>
 	);
 }
