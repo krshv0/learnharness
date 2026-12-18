@@ -1397,7 +1397,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-mobile .lh-tab .lh-tab-icon {
 	transition: transform 220ms var(--lh-ease-out);
 }
-.lh-mobile .lh-tab[aria-current="page"] .lh-tab-icon {
+.lh-mobile .lh-tab[data-selected] .lh-tab-icon {
 	transform: translateY(-1px) scale(1.08);
 }
 .lh-mobile :is([data-testid="dictation-toggle"], [data-testid="stats-model"], [data-testid="stats-thinking"], [data-testid="attach-files"], [data-testid="plan-chip"], [data-testid="mobile-back"]) {
@@ -1416,7 +1416,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 		animation: none;
 	}
 	.lh-mobile .lh-press:active,
-	.lh-mobile .lh-tab[aria-current="page"] .lh-tab-icon {
+	.lh-mobile .lh-tab[data-selected] .lh-tab-icon {
 		transform: none;
 	}
 }
@@ -1481,16 +1481,20 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-mobile .lh-mobile-tabbar {
 	transition: transform 260ms var(--lh-ease-out);
 }
-/* The tab highlight glides (with a little overshoot) to the chosen tab. */
+/* The tab highlight glides (with a little overshoot) to the chosen tab:
+   the same curve and duration as the Teaching/Practice/All slider. Only
+   transform changes, on its own compositor layer, and the bar is solid
+   (no backdrop blur to recompute every frame). */
 .lh-tab-pill {
 	position: absolute;
 	top: 0.375rem;
 	bottom: calc(0.375rem + env(safe-area-inset-bottom));
 	left: 0;
 	width: calc(100% / 3);
-	padding-inline: 1.25rem;
 	pointer-events: none;
-	transition: transform 420ms cubic-bezier(0.34, 1.35, 0.64, 1);
+	will-change: transform;
+	backface-visibility: hidden;
+	transition: transform 380ms cubic-bezier(0.34, 1.35, 0.64, 1);
 }
 .lh-tab-pill::before {
 	content: "";
@@ -1499,9 +1503,13 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	border-radius: 1rem;
 	background: var(--accent);
 }
+.lh-mobile .lh-mobile-tabbar {
+	contain: layout paint;
+}
 .lh-mobile .lh-tab {
 	position: relative;
 	z-index: 1;
+	-webkit-tap-highlight-color: transparent;
 }
 @media (prefers-reduced-motion: reduce) {
 	.lh-tab-pill,

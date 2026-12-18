@@ -134,18 +134,31 @@ export function tabForPath(pathname: string): MobileTab | null {
 /** Bottom navigation for the list screens; lessons hide it and use the back
  *  button. A highlight pill springs to the chosen tab. */
 export function MobileTabBar({ active }: { active: MobileTab }) {
-	const index = TABS.findIndex((tab) => tab.label === active);
+	// The highlight moves on touch, before the next screen starts loading,
+	// so the slide never competes with that work (like the filter slider).
+	// A tap made on another screen is ignored once that screen changes.
+	const [pending, setPending] = useState<{ label: MobileTab; from: MobileTab } | null>(null);
+	const shown = pending && pending.from === active ? pending.label : active;
+	const select = (label: MobileTab) => {
+		if (label === shown) return;
+		haptic("tick");
+		setPending({ label, from: active });
+	};
+	const index = TABS.findIndex((tab) => tab.label === shown);
 	return (
-		<nav aria-label="Main" data-testid="mobile-tab-bar" className="lh-mobile-tabbar fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 backdrop-blur">
-			<span aria-hidden="true" className="lh-tab-pill" style={{ transform: `translateX(${index * 100}%)` }} />
+		<nav aria-label="Main" data-testid="mobile-tab-bar" className="lh-mobile-tabbar fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background">
+			<span aria-hidden="true" className="lh-tab-pill" style={{ transform: `translate3d(${index * 100}%, 0, 0)` }} />
 			{TABS.map(({ href, label, icon: Icon }) => (
 				<Link
 					key={href}
 					href={href}
 					aria-current={active === label ? "page" : undefined}
+					data-selected={shown === label ? "" : undefined}
+					onPointerDown={() => select(label)}
+					onClick={() => select(label)}
 					className={cn(
-						"lh-press lh-tab flex min-h-14 flex-1 flex-col items-center justify-center gap-1 font-ui text-[11px] uppercase tracking-wide transition-colors duration-200",
-						active === label ? "text-foreground" : "text-muted-foreground",
+						"lh-tab flex min-h-14 flex-1 flex-col items-center justify-center gap-1 font-ui text-[11px] uppercase tracking-wide transition-colors duration-200",
+						shown === label ? "text-foreground" : "text-muted-foreground",
 					)}
 				>
 					<Icon className="lh-tab-icon size-5" aria-hidden="true" />
