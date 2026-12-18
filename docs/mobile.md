@@ -70,3 +70,13 @@ Not available from the phone yet:
 Use the browser address the script printed. The desktop app's own extras are not available in a browser: attaching files by dragging them in, in-app updates, and subscription sign-ins handled by the desktop app (ChatGPT and other built-in subscription connections). Browser mode keeps its own subscription connection files, so connect those again in Settings if you use them. API keys, custom endpoints, Claude Code and every saved setting carry over.
 
 Stop the server (Ctrl+C) before opening the desktop app again.
+
+## Try the phone layout with sample data (no computer needed)
+
+The repository includes a GitHub Codespaces setup that runs LearnHarness in the cloud on the test fixtures' sample sessions and graph, so you can try `/m` from a phone browser. It has no model keys, so new turns will not run; it is for trying the screens, not for learning.
+
+1. On github.com, open this repository and switch to the branch you want to try.
+2. Choose **Code → Codespaces → Create codespace**. The first start installs and builds the app, which takes several minutes.
+3. In the Codespace, open the **Ports** tab, then the address for port **3000** (LearnHarness), and add `/m` to it. The address is private to your GitHub account, so sign in to GitHub in the phone browser if asked.
+
+Stop or delete the Codespace when you are done, as it counts against your Codespaces usage.

@@ -1,0 +1,15 @@
+{
+	// A disposable preview of LearnHarness with the repository's sample
+	// (golden fixture) data, for trying the UI from any browser, including
+	// a phone (open the forwarded port, then /m). See docs/mobile.md.
+	"name": "LearnHarness sample-data preview",
+	"image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+	"hostRequirements": { "cpus": 4, "memory": "8gb" },
+	"postCreateCommand": "bash .devcontainer/setup.sh",
+	"postStartCommand": "bash .devcontainer/start.sh",
+	"forwardPorts": [3000],
+	"portsAttributes": {
+		"3000": { "label": "LearnHarness", "onAutoForward": "notify" },
+		"3001": { "label": "Next (internal)", "onAutoForward": "silent" }
+	}
+}
