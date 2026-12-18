@@ -8,6 +8,7 @@ import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/
 import { InteractionLayersProvider } from "@/components/interaction-layers";
 import { SettingsDialogProvider } from "@/components/settings/settings-dialog.tsx";
 import { cn } from "@/lib/utils";
+import { MobileConnectionBanner } from "./mobile-connection";
 import { DESKTOP_SITE_KEY, MOBILE_ROOT, MobileRouteContext, toMobileHref } from "./mobile-routes";
 
 /**
@@ -28,13 +29,22 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 				<HostContentRootContext.Provider value={contentRoot}>
 					<InteractionLayersProvider><SettingsDialogProvider>
 						<div ref={setContentRoot} data-mobile-root="" className="lh-mobile relative isolate flex min-h-dvh w-full min-w-0 flex-col">
-							{children}
+							{/* Entry motion per screen: lessons slide in, tab screens crossfade. */}
+							<div key={pathname} data-screen-motion={screenMotion(pathname)} className="lh-screen-enter flex min-h-dvh w-full min-w-0 flex-col">
+								{children}
+							</div>
 						</div>
+						<MobileConnectionBanner />
 					</SettingsDialogProvider></InteractionLayersProvider>
 				</HostContentRootContext.Provider>
 			</HostRouteLifetimeProvider>
 		</MobileRouteContext.Provider>
 	);
+}
+
+/** Which entry animation a phone screen uses. */
+export function screenMotion(pathname: string): "push" | "fade" {
+	return pathname.startsWith(`${MOBILE_ROOT}/chat/`) ? "push" : "fade";
 }
 
 /** True for phone-sized touch screens; desktop windows (even narrow ones) are not. */
@@ -97,11 +107,11 @@ export function MobileTabBar({ active }: { active: (typeof TABS)[number]["label"
 					href={href}
 					aria-current={active === label ? "page" : undefined}
 					className={cn(
-						"flex min-h-14 flex-1 flex-col items-center justify-center gap-1 font-ui text-[11px] uppercase tracking-wide",
+						"lh-press lh-tab flex min-h-14 flex-1 flex-col items-center justify-center gap-1 font-ui text-[11px] uppercase tracking-wide transition-colors duration-200",
 						active === label ? "text-foreground" : "text-muted-foreground",
 					)}
 				>
-					<Icon className="size-5" aria-hidden="true" />
+					<Icon className="lh-tab-icon size-5" aria-hidden="true" />
 					{label}
 				</Link>
 			))}

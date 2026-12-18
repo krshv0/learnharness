@@ -1,7 +1,8 @@
 /**
  * The composer's attach button (issue #285): the picker's twin of a file
  * drop. Picked files become quoted path chips at the caret through the
- * desktop bridge; the browser build explains instead. Same linkedom
+ * desktop bridge; the browser build uploads them (/api/uploads) and chips
+ * the returned server paths. Same linkedom
  * shims as file-path-drop-zone.test.tsx (no native Selection there).
  */
 import React, { act } from "react";
@@ -20,7 +21,7 @@ import { InteractionLayersProvider, useInteractionLayers, type InteractionLayers
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
 
-async function fixture({ desktop = true } = {}) {
+async function fixture({ desktop = true, fetchImpl }: { desktop?: boolean; fetchImpl?: (input: string, init?: RequestInit) => Promise<Response> } = {}) {
 	const { window: win, document: doc } = parseHTML("<html><body><div id='root'></div></body></html>");
 	let active: Element = doc.body;
 	Object.defineProperty(doc, "activeElement", { get: () => active });
@@ -44,6 +45,7 @@ async function fixture({ desktop = true } = {}) {
 	for (const [name, next] of Object.entries({
 		React, window: win, document: doc, Node: win.Node, HTMLElement: win.HTMLElement, Element: win.Element,
 		Event: win.Event, CustomEvent: win.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true, innerWidth: 1000, innerHeight: 800,
+		...(fetchImpl ? { fetch: fetchImpl } : {}),
 	})) {
 		previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
 		Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: next });
@@ -174,9 +176,9 @@ describe("composer attach button", () => {
 		assert.deepEqual(result, { paths: ["/notes/a.pdf"], skipped: 2 });
 	});
 
-	it("server render is the browser case: a disabled-looking paperclip between the input and Send", () => {
+	it("server render is the browser case: an enabled paperclip between the input and Send", () => {
 		const html = renderToStaticMarkup(<Composer busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend={false} />);
-		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Attach files"/);
+		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="false"|aria-disabled="false"[^>]*aria-label="Attach files"/);
 		const editor = html.indexOf("data-file-path-input");
 		const attach = html.indexOf('data-testid="attach-files"');
 		const send = html.indexOf('aria-label="Send"');
@@ -287,12 +289,31 @@ describe("composer attach button", () => {
 		assert.equal(f.sends, 0);
 	});
 
-	it("browser: the button stays inert and the picker never opens", async () => {
-		const f = await fixture({ desktop: false });
-		assert.equal(f.button.getAttribute("aria-disabled"), "true");
+	it("browser: the button opens the picker directly and uploads, chipping the server paths in order", async () => {
+		const posted: string[] = [];
+		const f = await fixture({ desktop: false, fetchImpl: async (input, init) => {
+			const file = (init?.body as FormData).get("file") as File;
+			posted.push(`${init?.method} ${input} ${file.name}`);
+			return Response.json({ path: `/data/uploads/2026-12/ab12cd34/${file.name}`, name: file.name, size: 3 }, { status: 201 });
+		} });
+		assert.equal(f.button.getAttribute("aria-disabled"), "false");
+		f.caret(4);
 		await act(async () => { f.button.click(); });
-		assert.equal(f.pickerClicks, 0);
-		await f.pick([f.file("a.pdf", "/a.pdf")]);
+		assert.equal(f.pickerClicks, 1, "no Files/Folder menu in the browser");
+		assert.equal(f.doc.querySelectorAll('[role="menuitem"]').length, 0);
+		await f.pick([f.file("week 3.pdf"), f.file("board.jpg")]);
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+		assert.deepEqual(posted, ["POST /api/uploads week 3.pdf", "POST /api/uploads board.jpg"]);
+		assert.equal(f.value, `read ${["/data/uploads/2026-12/ab12cd34/week 3.pdf", "/data/uploads/2026-12/ab12cd34/board.jpg"].map(quoteFilePath).join(" ")} this`);
+		assert.equal(f.sends, 0);
+	});
+
+	it("browser: a refused upload keeps the draft and says why", async () => {
+		const f = await fixture({ desktop: false, fetchImpl: async () => Response.json({ error: "Files can be at most 25 MB." }, { status: 413 }) });
+		await act(async () => { f.button.click(); });
+		await f.pick([f.file("huge.mov")]);
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 		assert.equal(f.value, "readthis");
+		assert.match(f.doc.querySelector('[data-testid="attachment-popup"]')?.textContent ?? "", /huge\.mov: Files can be at most 25 MB\./);
 	});
 });

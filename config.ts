@@ -32,6 +32,9 @@ export const PATHS = {
 	/** Debug artifacts (env-gated): data/debug/provider-events/<chatId>.jsonl
 	 * raw provider stream recordings (src/agent/provider-events.ts). */
 	debug: path.join(/* turbopackIgnore: true */ DATA_ROOT, "debug"),
+	/** Files attached from a browser (the phone's paperclip), kept so the
+	 * agent can read them like any local path. */
+	uploads: path.join(/* turbopackIgnore: true */ DATA_ROOT, "uploads"),
 } as const;
 
 // ─── Models ────────────────────────────────────────────────────────────────

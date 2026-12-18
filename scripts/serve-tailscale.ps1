@@ -1,10 +1,10 @@
 # Serve LearnHarness to your own devices over Tailscale (Windows).
 # Same behaviour as scripts/serve-tailscale.sh; see docs/mobile.md.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\serve-tailscale.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\serve-tailscale.ps1 -Https
+#   powershell -ExecutionPolicy Bypass -File scripts\serve-tailscale.ps1          # HTTPS (default)
+#   powershell -ExecutionPolicy Bypass -File scripts\serve-tailscale.ps1 -Http    # plain http://<tailscale-ip>
 #   powershell -ExecutionPolicy Bypass -File scripts\serve-tailscale.ps1 -Build
-param([switch]$Https, [switch]$Build, [int]$Port = 3000)
+param([switch]$Http, [switch]$Build, [int]$Port = 3000)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 
@@ -20,13 +20,18 @@ if (Get-Process -Name "LearnHarness" -ErrorAction SilentlyContinue) { throw "The
 if (-not (Test-Path "node_modules")) { npm ci; npm run plugins:setup }
 if ($Build -or -not (Test-Path ".next\BUILD_ID")) { npm run build }
 
-if ($Https) {
+if (-not $Http) {
 	$dnsName = ((tailscale status --json | ConvertFrom-Json).Self.DNSName).TrimEnd(".")
-	if (-not $dnsName) { throw "Could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS certificates in the Tailscale admin console." }
+	if (-not $dnsName) { throw "Could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS Certificates in the Tailscale admin console, or run with -Http." }
 	$env:LH_ALLOWED_HOSTS = (@($env:LH_ALLOWED_HOSTS, $dnsName) | Where-Object { $_ }) -join ","
 	tailscale serve --bg $Port | Out-Null
-	Write-Host "`n  Phone:    https://$dnsName/m`n  Computer: http://127.0.0.1:$Port`n  Stop sharing later with: tailscale serve --https=443 off`n"
-	npx next start -H 127.0.0.1 -p $Port
+	if ($LASTEXITCODE -ne 0) { throw "tailscale serve failed. Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with -Http." }
+	# tailscale serve -> a loopback proxy that restates https (scripts/https-forwarding-proxy.mjs) -> Next.
+	$nextPort = $Port + 1
+	$env:LH_PUBLIC_HOST = $dnsName; $env:LH_PROXY_PORT = "$Port"; $env:LH_NEXT_PORT = "$nextPort"
+	$proxy = Start-Process node -ArgumentList "scripts/https-forwarding-proxy.mjs" -NoNewWindow -PassThru
+	Write-Host "`n  Phone:    https://$dnsName/m`n  Computer: https://$dnsName  (or http://127.0.0.1:$nextPort on this computer)`n  Stop sharing later with: tailscale serve --https=443 off`n"
+	try { npx next start -H 127.0.0.1 -p $nextPort } finally { Stop-Process -Id $proxy.Id -ErrorAction SilentlyContinue }
 	exit $LASTEXITCODE
 }
 

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { PATHS } from "../../../config.ts";
 
 /** Learner-source policy seam, based on lickbot's #157. The server supplies
  * current preferences per operation; agents never import the settings store.
@@ -85,6 +86,12 @@ export function resolvePolicy(policy: FileAccessPolicy = fileAccessPolicy()): Re
 			folders.push(real);
 		} catch { unavailable.push(`Unavailable allowed folder: ${folder}`); }
 	}
+	// Files the learner attached from a browser always stay readable: they
+	// are explicit attachments, not a browse of the computer.
+	try {
+		const uploads = fs.realpathSync.native(/* turbopackIgnore: true */ PATHS.uploads);
+		if (!folders.some((root) => isWithin(uploads, root))) folders.push(uploads);
+	} catch { /* no uploads yet */ }
 	return { restricted: true, folders, unavailable };
 }
 

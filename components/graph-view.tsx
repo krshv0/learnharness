@@ -71,7 +71,7 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
+import { FileTextIcon, ListTreeIcon, Loader2Icon, MaximizeIcon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
@@ -87,6 +87,7 @@ import { DeleteNodeDialog } from "@/components/delete-node-dialog.tsx";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Hint } from "@/components/ui/hint";
+import { useAppHref, useIsMobileRoute } from "@/components/mobile/mobile-routes";
 import {
 	ARROW_LENGTH_LADDER,
 	CHARGE_RANGE,
@@ -976,6 +977,8 @@ export function GraphView({
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const cardRef = useRef<HTMLDivElement | null>(null);
+	const appHref = useAppHref();
+	const mobile = useIsMobileRoute();
 	const { resolvedMode, colors } = useAppearance();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	// Until the first successful /api/graph answer, the graph is unknown, not empty.
@@ -1666,9 +1669,18 @@ export function GraphView({
 			))}
 			</div>
 
+			{/* Phone: re-frame the whole graph after pinching around. */}
+			{mobile && !loading && snapshot && !isEmpty && (
+				<button type="button" aria-label="Fit graph to screen" data-testid="graph-fit"
+					onClick={() => rendererRef.current?.fit()}
+					className="absolute bottom-3 right-3 z-10 flex size-11 items-center justify-center rounded-xl border border-border/70 bg-card/85 text-muted-foreground shadow-lg backdrop-blur active:bg-accent">
+					<MaximizeIcon className="size-4" aria-hidden="true" />
+				</button>
+			)}
 			{selected && !isEmpty && (
 				<div
 					ref={cardRef}
+					data-graph-node-card=""
 					// Positioned imperatively in the layout effect above; hidden
 					// until placed so the flip never flashes in the wrong spot.
 					style={{ visibility: "hidden", left: 0, top: 0 }}
@@ -1698,7 +1710,7 @@ export function GraphView({
 								return (
 									<div key={sourceId} className="flex items-center gap-1.5">
 										<Link
-											href={propositionSessionHref(selected.node, sourceId)}
+											href={appHref(propositionSessionHref(selected.node, sourceId))}
 											scroll={false}
 											className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-accent"
 										>
