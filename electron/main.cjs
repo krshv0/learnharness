@@ -24,7 +24,7 @@
  *     would shadow every settings-page key change until restart.
  */
 
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, session, shell, dialog, screen, powerMonitor, powerSaveBlocker } = require("electron");
 const { expandAppWindow } = require("./window-expansion.cjs");
 const { pickAttachmentPath } = require("./attachment-picker.cjs");
 const { attachContextMenu } = require("./context-menu.cjs");
@@ -158,6 +158,8 @@ let subscriptions = null;
 let subscriptionChild = null;
 // Per-launch request capability, never OAuth tokens and never renderer state.
 let desktopAPISecret = null;
+// The owner's phone, through Tailscale (phone-access.cjs). Off by default.
+let phoneAccess = null;
 let reopenWindow = null;
 const trustedAppWindows = new Set();
 
@@ -171,6 +173,15 @@ process.on("uncaughtException", (err) => {
 		/* nothing left to write to */
 	}
 });
+
+let stdoutState = "unobserved";
+
+function stopMirroringStdout(err) {
+	stdoutState = "broken";
+	// The reader disappearing is normal. Keep other sink errors diagnosable
+	// without routing them back through the failed sink.
+	if (err?.code !== "EPIPE") log(`stdout failed: ${err?.stack ?? err}`);
+}
 
 /** A free TCP port (listen(0) → the kernel assigns one). The close→spawn
  *  race is theoretical; localhost ports are rarely contended, and a failed
@@ -195,14 +206,19 @@ function freePort() {
 
 function log(line) {
 	const stamp = new Date().toISOString();
-	// The stdout write is guarded (EPIPE hardening, 2026-10-10): a packaged
-	// app launched with a consumer-owned pipe (a launcher that exits, a
-	// piped run) must not die on its next log line when the pipe breaks.
-	// The file below stays the durable channel.
-	try {
-		console.log(`[lh ${stamp}] ${line}`);
-	} catch {
-		/* stdout gone — userData/logs/main.log still carries it */
+	if (stdoutState !== "broken") {
+		try {
+			if (stdoutState === "unobserved") {
+				// A failed pipe can emit an async error instead of throwing.
+				// Don't let uncaughtException log back to that pipe (#1512).
+				// Observe it only once we actually use the log mirror.
+				process.stdout?.on("error", stopMirroringStdout);
+				stdoutState = "mirroring";
+			}
+			console.log(`[lh ${stamp}] ${line}`);
+		} catch (err) {
+			stopMirroringStdout(err);
+		}
 	}
 	// Belt and braces: also append to userData/logs so a misbehaving child
 	// can be diagnosed after the window is gone. Best effort only.
@@ -351,7 +367,7 @@ function createWindow(url, beforeLoad) {
 			contextIsolation: true,
 			sandbox: true,
 			nodeIntegration: false,
-			...(process.env.LH_DEV_URL ? { additionalArguments: ["--lh-web-subscriptions"] } : {}),
+			additionalArguments: [process.env.LH_DEV_URL ? "--lh-web-subscriptions" : "--lh-phone-access"],
 			preload: path.join(__dirname, "preload.cjs"),
 		},
 		// Live-resize + first-paint flash (owner, 2026-09-17): during a resize
@@ -547,6 +563,13 @@ function setupAutoUpdater() {
 		reportUpdateStatus("disabled");
 		return;
 	}
+	// A personal build (scripts/install-mac-app.sh): the official release would
+	// replace it with an app that has no phone screens.
+	if (require("../package.json").lhPersonalBuild === true) {
+		log("auto-update: personal build — updater disabled");
+		reportUpdateStatus("disabled");
+		return;
+	}
 	try {
 		autoUpdater = require("electron-updater").autoUpdater;
 	} catch (err) {
@@ -687,8 +710,12 @@ function installMenu() {
 
 async function main() {
 	app.on("window-all-closed", () => {
-		chatgpt?.pause();
-		subscriptions?.pause();
+		// The phone keeps using the server, and its model sign-ins, while the
+		// app runs without a window.
+		if (!phoneAccess?.enabled()) {
+			chatgpt?.pause();
+			subscriptions?.pause();
+		}
 		// macOS convention: the app stays resident, reactivated from the Dock.
 		if (process.platform !== "darwin") app.quit();
 	});
@@ -744,6 +771,20 @@ async function main() {
 		await startServer(new URL(url).port);
 		await waitUntilUp(url);
 		log(`server up: ${url}`);
+		const { createPhoneAccess, createKeepAwake, preferenceStore } = require("./phone-access.cjs");
+		const keepAwake = createKeepAwake({ blocker: powerSaveBlocker, power: powerMonitor });
+		phoneAccess = createPhoneAccess({
+			store: preferenceStore(path.join(app.getPath("userData"), "phone-access.json")),
+			upstream: () => ({ port: Number(new URL(url).port), secret: desktopAPISecret }),
+			log,
+			onChange: (value) => {
+				keepAwake.set(value.enabled);
+				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:phone-access:changed", value);
+			},
+		});
+		powerMonitor.on("resume", () => void phoneAccess?.check());
+		app.on("before-quit", () => phoneAccess?.close());
+		void phoneAccess.start();
 	} else {
 		log(`dev mode: ${devUrl} — waiting for server`);
 		const { waitForDevServer } = require("./dev-server-readiness.cjs");
@@ -789,6 +830,16 @@ async function main() {
 	ipcMain.handle("lh:subscriptions:web-browser", async (event, action) => {
 		if (!devUrl || !trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted development request.");
 		await openWebSubscriptionBrowser(action, new URL(url).origin, { openExternal: (target) => shell.openExternal(target) });
+	});
+
+	// Fixed operations only: the renderer supplies no address, path or command.
+	ipcMain.handle("lh:phone-access", async (event, op, enabled) => {
+		if (!phoneAccess || !trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
+		if (op === "set") return phoneAccess.setEnabled(enabled);
+		if (op === "retry") return phoneAccess.retry();
+		if (op === "approve") { const link = phoneAccess.approvalURL(); if (link) await shell.openExternal(link); }
+		if (op === "install") await shell.openExternal("https://tailscale.com/download");
+		return phoneAccess.status();
 	});
 
 	ipcMain.handle("lh:attachment:pick", (event, mode) => pickAttachmentPath(event, mode, {

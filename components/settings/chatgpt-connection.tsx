@@ -5,7 +5,7 @@ import type { ChatGPTStatus } from "@/src/core";
 import { ConnectionDialog, ConnectionFooter, ConnectionRow } from "./connection-controls";
 import { Button } from "@/components/ui/button";
 import { ThinSelect, Toggle } from "./controls";
-import { useChatGPTBridge } from "./subscription-client";
+import { SubscriptionsInDesktopAppError, useChatGPTBridge } from "./subscription-client";
 import type { CloseOutcome } from "@/components/interaction-layers";
 
 export const CHATGPT_NOTICE = "LearnHarness stores your ChatGPT account details and credentials in an unencrypted local file on this device. When this connection is used, relevant conversation context, learning material, and tool results are sent directly to OpenAI. ChatGPT plan limits apply; any additional credits are authorized and managed in ChatGPT, not LearnHarness.";
@@ -130,7 +130,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 			try {
 				const next: unknown = await bridge?.status();
 				if (next && mounted.current && request === statusSequence.current) receive.current(next);
-			} catch { if (mounted.current && request === statusSequence.current) setError("The desktop connection is unavailable. Retry when the app is ready."); }
+			} catch (cause) { if (mounted.current && request === statusSequence.current && !(cause instanceof SubscriptionsInDesktopAppError)) setError("The desktop connection is unavailable. Retry when the app is ready."); }
 		};
 		void refresh();
 		const off = bridge?.onChange(() => void refresh());

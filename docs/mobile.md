@@ -7,14 +7,35 @@ Models run wherever the server runs. If you use the [Claude Code CLI](claude-cod
 ## What you need
 
 - [Tailscale](https://tailscale.com/download) on the computer and the phone, signed in to the same account. It connects your devices privately over any network (home Wi-Fi, mobile data), without opening ports on your router.
-- A checkout of this repository on the computer, with Node installed (see [Development](development.md#setup)).
-- The computer awake and online while you use the phone. Turn off sleep, at least while it is plugged in.
+- In the Tailscale admin console, under **DNS**, **MagicDNS** and **HTTPS Certificates** enabled (once).
+- The computer awake and online while you use the phone.
 
-## Start the server
+There are two ways to connect. With the desktop app, the phone and the app use the same running server, so you can use both at once. The [Terminal script](#without-the-desktop-app) runs a server of its own instead of the app.
+
+## With the desktop app
+
+1. On an Apple silicon Mac with Node 24 or newer, run this from the repository root:
+
+   ```sh
+   scripts/install-mac-app.sh
+   ```
+
+   It builds the app and installs it over `/Applications/LearnHarness.app`, with the same learning data. If the official app was installed, it is first saved as `~/LearnHarness-official-app.zip`. macOS may ask for microphone permission again, because this build is signed only for your Mac.
+2. In the app, open **Settings → Phone access** and turn it on. The first time, Tailscale may ask you to approve sharing in the browser.
+3. Scan the QR code with the phone.
+
+The switch stays on between launches. The phone works whenever the app is running, even with its window closed, and disconnects when you quit the app (⌘Q). While the switch is on and the computer is plugged in, the app keeps it from going to sleep by itself; the screen can still turn off, and closing a laptop's lid still puts it to sleep.
+
+This build doesn't update itself. To update it, pull the new changes and run the script again. It won't install a version older than the one you have, because an older app may not read newer learning data.
+
+ChatGPT, GitHub Copilot and Grok sign-ins are managed in the app; the phone uses the models you connected there.
+
+## Without the desktop app
+
+This way needs a checkout of this repository, with Node installed (see [Development](development.md#setup)).
 
 1. **Quit the LearnHarness desktop app.** Only one server may own a data profile at a time; the scripts refuse to start while the app is running.
-2. In the Tailscale admin console, under **DNS**, enable **MagicDNS** and **HTTPS Certificates** (once).
-3. Run the script from the repository root:
+2. Run the script from the repository root:
 
    ```sh
    scripts/serve-tailscale.sh             # macOS / Linux
@@ -25,7 +46,7 @@ Models run wherever the server runs. If you use the [Claude Code CLI](claude-cod
    ```
 
    The first run installs dependencies and builds the app. Add `--build` (`-Build` on Windows) after pulling new changes.
-4. The script uses the desktop app's learning data and keys (`LearnHarness/data` and `LearnHarness/auth.json` in the app's profile folder) and prints the addresses to open:
+3. The script uses the desktop app's learning data and keys (`LearnHarness/data` and `LearnHarness/auth.json` in the app's profile folder) and prints the addresses to open:
    - **Phone:** `https://<machine>.<tailnet>.ts.net/m`
    - **Computer:** the same address without `/m`, in your browser.
 
@@ -41,7 +62,9 @@ If you can't enable HTTPS certificates, start with `--http` (`-Http` on Windows)
 
 ## Security
 
-The server has **no login**. Anyone who can reach the port can read every session and setting, change saved keys and start model turns. The scripts bind only to the computer's Tailscale address (or, in HTTPS mode, to the computer itself, behind `tailscale serve`), so only devices on your tailnet can reach it. Keep your tailnet to your own devices, and do not start the server with `-H 0.0.0.0` on untrusted networks.
+**With the desktop app**, requests are accepted only when Tailscale says they come from the account the computer itself is signed in to. Other people on your tailnet, tagged devices and Tailscale Funnel are refused, and the app's private server key never leaves the computer. Turning the switch off stops sharing.
+
+**With the script**, the server has **no login**. Anyone who can reach the port can read every session and setting, change saved keys and start model turns. The scripts bind only to the computer's Tailscale address (or, in HTTPS mode, to the computer itself, behind `tailscale serve`), so only devices on your tailnet can reach it. Keep your tailnet to your own devices, and do not start the server with `-H 0.0.0.0` on untrusted networks.
 
 ## What works on the phone
 
@@ -63,7 +86,7 @@ Not available from the phone yet:
 - **Community plugin pages and right-panel companions** are not adapted to the phone layout.
 - **Picking graph propositions for practice** from the graph screen. Start practice sessions from Sessions instead.
 
-## On the computer while serving
+## On the computer while the script is serving
 
 Use the browser address the script printed. The desktop app's own extras are not available in a browser: attaching files by their path (dragging them in, or choosing a folder; the paperclip uploads a copy instead), in-app updates, and subscription sign-ins handled by the desktop app (ChatGPT and other built-in subscription connections). Browser mode keeps its own subscription connection files, so connect those again in Settings if you use them. API keys, custom endpoints, Claude Code and every saved setting carry over.
 

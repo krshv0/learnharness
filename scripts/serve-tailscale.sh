@@ -48,10 +48,10 @@ if [ ! -d "$LH_DATA_DIR" ]; then
 	echo "warning: no desktop learning data at $LH_DATA_DIR; a new, empty profile will be created there." >&2
 fi
 if pgrep -x LearnHarness >/dev/null 2>&1 || pgrep -f "LearnHarness.app/Contents/MacOS" >/dev/null 2>&1; then
-	die "the LearnHarness desktop app is running. Quit it first: two servers must not write the same learning data."
+	die "the LearnHarness desktop app is running. If it has Settings > Phone access, use that instead of this script; otherwise quit the app first: two servers must not write the same learning data."
 fi
 
-if [ ! -d node_modules ]; then
+if [ ! -d node_modules ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
 	echo "Installing dependencies…"
 	npm ci
 	npm run plugins:setup

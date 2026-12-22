@@ -101,7 +101,7 @@ export function MobileConnectionBanner() {
 					"flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 font-ui text-xs text-foreground shadow-lg backdrop-blur",
 				)}>
 					{state === "offline"
-						? <WifiOffIcon className="size-3.5 text-amber-500" aria-hidden="true" />
+						? <WifiOffIcon className="size-3.5 text-warning" aria-hidden="true" />
 						: <CheckIcon className="size-3.5 text-emerald-500" aria-hidden="true" />}
 					{state === "offline" ? "Can't reach your computer — retrying…" : "Reconnected"}
 				</span>
