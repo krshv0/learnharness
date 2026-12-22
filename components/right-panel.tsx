@@ -1,11 +1,12 @@
 "use client";
 
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { PanelRightCloseIcon, PanelRightOpenIcon, PinOff } from "lucide-react";
+import { PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import type { PluginSurfaceTarget } from "@/src/core";
 import { Button } from "@/components/ui/button";
 import { TopBar } from "./top-bar";
 import { RightPanelTabs } from "./right-panel-tabs";
+import { FloatingPinButton } from "./floating-window";
 import { useInteractionLayers } from "./interaction-layers";
 import { findCurrentSurfaceBoundary, findSurfaceBoundary } from "./plugin-surface-targets";
 import { rootRem } from "./question-layout";
@@ -25,11 +26,11 @@ export function RightPanelHideButton({ onHide }: { onHide(): void }) {
 /** The phone's two-tab switcher between the lesson and the pinned panel.
  *  Presentation only: the whole control is one button that goes to the
  *  other tab. */
-function MobileTabSwitch({ current }: { current: "lesson" | "panel" }) {
+function MobileTabSwitch({ current, title }: { current: "lesson" | "panel"; title: string }) {
 	const tab = (on: boolean) => cn("rounded-full px-3 py-1.5 transition-colors duration-200", on ? "bg-accent text-foreground" : "text-muted-foreground");
 	return <span data-mobile-tab-switch="" className="flex items-center rounded-full border border-border p-0.5 font-ui text-[11px] uppercase tracking-wide">
 		<span className={tab(current === "lesson")}>Lesson</span>
-		<span className={tab(current === "panel")}>Side question</span>
+		<span className={cn(tab(current === "panel"), "max-w-36 truncate")}>{title}</span>
 	</span>;
 }
 
@@ -38,11 +39,13 @@ export function RightPanelRevealButton({ target, floating = false }: { target: P
 	const state = findSurfaceBoundary(target)?.rightPanel;
 	const button = useRef<HTMLButtonElement>(null);
 	const mobile = useIsMobileRoute();
+	const snapshot = useSyncExternalStore(state?.subscribe ?? subscribeEmpty, state?.getSnapshot ?? empty, empty);
+	const title = snapshot.entries.find(entry => entry.id === snapshot.active)?.title ?? "Side question";
 	useLayoutEffect(() => { if (state && button.current) return state.bindRevealButton(button.current); }, [state]);
 	// Phone (/m): the panel is a full-screen tab, so its reveal reads as the
 	// other half of a "Lesson | Side question" switcher.
-	if (mobile) return <button ref={button} type="button" hidden data-right-panel-reveal="" aria-label="Show side question" onClick={() => state?.show()}
-		className="lh-no-drag shrink-0"><MobileTabSwitch current="lesson" /></button>;
+	if (mobile) return <button ref={button} type="button" hidden data-right-panel-reveal="" aria-label={`Show ${title}`} onClick={() => state?.show()}
+		className="lh-no-drag shrink-0"><MobileTabSwitch current="lesson" title={title} /></button>;
 	return <Button ref={button} type="button" size="icon" variant="ghost" aria-label="Show right panel" title="Show right panel" data-right-panel-reveal=""
 		hidden className={`lh-no-drag pointer-events-auto shrink-0 transition-colors ${floating ? "relative z-30 ml-auto bg-background lh-wco-reveal" : ""}`} onClick={() => state?.show()}><PanelRightOpenIcon className="size-4" aria-hidden="true" /></Button>;
 }
@@ -162,15 +165,16 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 		    its CSS length must remain measurable during auto-suppression. */}
 		<div ref={overlayProbe} data-right-panel-wco-probe="" aria-hidden="true" className="pointer-events-none invisible absolute top-0 left-0 h-0" style={{ width: "var(--lh-wco-right, 0px)" }} />
 		<aside ref={region} id={id} data-right-panel="" aria-label="Right panel" hidden={!open} inert={!open} aria-hidden={!open || undefined}
-		className="lh-right-panel lh-no-drag relative flex min-h-0 min-w-0 shrink-0 flex-col items-end border-l border-border bg-background"
+		className="lh-right-panel lh-no-drag relative flex min-h-0 min-w-0 shrink-0 flex-col items-end bg-background"
 		style={{ "--lh-panel-width": geometry.total ? `${geometry.width}px` : "22rem", maxWidth: "100%" } as React.CSSProperties}>
 		<div data-right-panel-inner="" className="flex h-full min-h-0 shrink-0 flex-col" style={{ width: "calc(var(--lh-panel-width) - 1px)" }}>
 			{state && snapshot.entries.length > 0 && <div data-right-panel-header="" className="shrink-0"><TopBar sidebarToggle={false}>
 				{mobile
-					? <button type="button" aria-label="Back to the lesson" className="lh-no-drag shrink-0" onClick={state.hide}><MobileTabSwitch current="panel" /></button>
+					? <button type="button" aria-label="Back to the lesson" className="lh-no-drag shrink-0" onClick={state.hide}><MobileTabSwitch current="panel" title={active?.title ?? "Side question"} /></button>
 					: <RightPanelHideButton onHide={state.hide} />}
 				<RightPanelTabs state={state} entries={snapshot.entries} active={snapshot.active} />
-				{active?.id === NATIVE_SIDE_PANEL && <Button type="button" size="icon-xs" variant="ghost" className="shrink-0" data-right-panel-native-pin="" aria-label="Float side conversation" title="Unpin to float" onClick={onNativeFloat}><PinOff aria-hidden="true" /></Button>}
+				{active?.id === NATIVE_SIDE_PANEL && <FloatingPinButton unpin className="shrink-0" data-right-panel-native-pin="" label="Float side conversation" title="Unpin to float" onClick={() => onNativeFloat?.()} />}
+				{active?.unpin && <FloatingPinButton unpin preserveFocus className="shrink-0" data-right-panel-unpin="" label={active.unpinLabel ?? `Unpin ${active.title}`} title={active.unpinLabel ?? "Unpin"} onClick={active.unpin} />}
 			</TopBar></div>}
 			{hasNative && <div ref={nativeRoot} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none" data-right-panel-entry=""><NativePanelChrome.Provider value>{native}</NativePanelChrome.Provider></div>}
 			<div data-right-panel-mounts="" style={{ display: "contents" }} />
