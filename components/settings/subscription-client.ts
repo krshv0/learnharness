@@ -9,8 +9,13 @@ type Reply<T> = { value: T; browserAction?: string; error?: string };
 const PATH = "/api/subscriptions";
 const headers = { "Content-Type": "application/json", "x-learnharness-subscriptions": "1" };
 
+/** This page is a browser on the desktop app's server (phone access): the
+ * app owns these sign-ins and the server has no controls for them. */
+export class SubscriptionsInDesktopAppError extends Error {}
+
 async function status() {
 	const response = await fetch(PATH, { headers, cache: "no-store" });
+	if (response.status === 404) throw new SubscriptionsInDesktopAppError("Subscriptions are managed in the desktop app.");
 	if (!response.ok) throw new Error("Subscription status is unavailable.");
 	return response.json() as Promise<{ chatgpt: ChatGPTStatus; native: NativeSubscriptionStatus[] }>;
 }

@@ -1579,6 +1579,31 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-mobile [data-testid="stats-model"] {
 	max-width: 9.5rem;
 }
+/* The desktop toolbar stacks model over thinking when it runs out of room;
+   on the phone they stay on one line and a long model name is cut instead. */
+.lh-mobile .lh-composer-model {
+	flex: 0 1 auto;
+	flex-direction: row;
+	align-items: center;
+	min-width: 0;
+	--lh-pill-padding: 0.75rem;
+	--lh-pill-gap: 0.375rem;
+	--lh-pill-caret: 1ch;
+}
+.lh-mobile .lh-composer-model > [data-testid="stats-model"] {
+	min-width: 0;
+}
+.lh-mobile .lh-composer-model > [data-testid="stats-model"] > span:first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.lh-mobile .lh-composer-model > [data-testid="stats-thinking"] {
+	flex: none;
+}
+.lh-mobile .lh-composer-summary {
+	min-width: 2rem;
+}
 
 /* Pinned panel tab: the header holds the Lesson | Side question switcher. */
 .lh-mobile [data-right-panel-header] header {
@@ -1590,6 +1615,9 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 /* With a pinned side question, the lesson header trades the title for the
    switcher; nothing may widen the page past the screen (Chrome would zoom out). */
 .lh-mobile header:has([data-right-panel-reveal]:not([hidden])) [data-plugin-chrome-title] {
+	display: none;
+}
+.lh-mobile header:has([data-right-panel-reveal]:not([hidden])) [data-testid="plan-chip"] .lh-chip-label {
 	display: none;
 }
 .lh-mobile header:has([data-right-panel-reveal]:not([hidden])) [data-right-panel-reveal] {

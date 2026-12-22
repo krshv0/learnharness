@@ -31,6 +31,10 @@
  *   (theme wave, 2026-11-04): main sets nativeTheme.themeSource and
  *   repaints the native window background / control overlay to match.
  *
+ *   window.lh.phoneAccess — the Settings switch for phone access
+ *   (phone-access.cjs): status, on/off, retry and two fixed links. It
+ *   never carries the desktop secret.
+ *
  * Channel names are mirrored in Electron main handlers — keep them in sync.
  */
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
@@ -94,6 +98,21 @@ contextBridge.exposeInMainWorld("lh", {
 			return () => ipcRenderer.removeListener("lh:subscriptions:changed", listener);
 		},
 	},
+	// Packaged app only: the phone uses the app's own server.
+	...(process.argv?.includes("--lh-phone-access") ? {
+		phoneAccess: {
+			status: () => ipcRenderer.invoke("lh:phone-access", "status"),
+			setEnabled: (enabled) => ipcRenderer.invoke("lh:phone-access", "set", enabled),
+			retry: () => ipcRenderer.invoke("lh:phone-access", "retry"),
+			openApproval: () => ipcRenderer.invoke("lh:phone-access", "approve"),
+			openInstall: () => ipcRenderer.invoke("lh:phone-access", "install"),
+			onChange: (cb) => {
+				const listener = (_event, value) => cb(value);
+				ipcRenderer.on("lh:phone-access:changed", listener);
+				return () => ipcRenderer.removeListener("lh:phone-access:changed", listener);
+			},
+		},
+	} : {}),
 	expandWindow: (minimumCssWidth) => minimumCssWidth === undefined ? ipcRenderer.send("lh:expand-window") : ipcRenderer.send("lh:expand-window", minimumCssWidth),
 	setAppearance: (a) => ipcRenderer.send("lh:appearance", a),
 	onZoom: (cb) => {
