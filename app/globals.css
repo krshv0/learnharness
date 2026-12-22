@@ -1135,13 +1135,17 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	right: 0 !important;
 	bottom: 0 !important;
 	width: auto !important;
-	height: auto !important;
-	min-height: 45dvh;
-	max-height: 80dvh;
-	border-radius: 1rem 1rem 0 0;
+	/* Height is driven by the sheet gesture (components/mobile/bottom-sheet.ts). */
+	height: var(--sheet-h, 0px) !important;
+	min-height: 0;
+	max-height: none !important;
+	border-radius: 1.25rem 1.25rem 0 0;
 	border-bottom: 0;
 	background-color: var(--background);
+	padding-top: 0.25rem;
 	padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+	will-change: height;
+	box-shadow: 0 -12px 40px -12px rgb(0 0 0 / 0.45);
 }
 .lh-mobile [data-testid="side-thread-popover"] [data-side-resize] {
 	display: none;
@@ -1280,11 +1284,20 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	bottom: 0;
 	width: auto;
 	max-width: none;
-	max-height: 60%;
+	/* Height is driven by the sheet gesture (components/mobile/bottom-sheet.ts). */
+	height: var(--sheet-h, 0px);
+	max-height: none;
 	overflow-y: auto;
-	border-radius: 1rem 1rem 0 0;
+	overscroll-behavior: contain;
+	border-radius: 1.25rem 1.25rem 0 0;
 	border-bottom: 0;
+	padding-top: 0.75rem;
 	z-index: 20;
+	box-shadow: 0 -12px 40px -12px rgb(0 0 0 / 0.45);
+}
+.lh-mobile-graph [data-graph-node-card] [data-sheet-drag] {
+	touch-action: none;
+	user-select: none;
 }
 
 /* Settings on a phone: a row's controls drop below its label when both
@@ -1343,24 +1356,22 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 }
 /* Screens: lessons push in from the side, tab screens crossfade. Only the
    entry is animated, so the motion never delays the new screen. */
+/* "backwards" fill: once played, the animation lets go, so a swipe can move
+   the screen with inline transforms. */
 .lh-mobile [data-screen-motion="push"] {
-	animation: lh-push-in 280ms var(--lh-ease-out) both;
+	animation: lh-push-in 280ms var(--lh-ease-out) backwards;
 }
 .lh-mobile [data-screen-motion="fade"] {
-	animation: lh-fade-in 180ms var(--lh-ease-fade) both;
+	animation: lh-fade-in 180ms var(--lh-ease-fade) backwards;
 }
 /* Session rows rise in, gently staggered (delays set inline). */
 .lh-mobile .lh-list-enter {
 	animation: lh-rise-in 260ms var(--lh-ease-out) both;
 }
 /* Sheets: side questions and graph node details slide up. */
-.lh-mobile [data-testid="side-thread-popover"],
-.lh-mobile-graph [data-graph-node-card] {
-	animation: lh-sheet-up 300ms var(--lh-ease-out) both;
-}
 /* The pinned side-question tab slides in over the lesson. */
 .lh-mobile [data-right-panel]:not([hidden]) {
-	animation: lh-panel-in 260ms var(--lh-ease-out) both;
+	animation: lh-panel-in 260ms var(--lh-ease-out) backwards;
 }
 /* Overlays (plan, diagrams, attachment notices) fade in. */
 .lh-mobile :is([data-testid="plan-popup"], [data-testid="mermaid-overlay"], [data-testid="attachment-popup"]) {
@@ -1386,7 +1397,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-mobile .lh-tab .lh-tab-icon {
 	transition: transform 220ms var(--lh-ease-out);
 }
-.lh-mobile .lh-tab[aria-current="page"] .lh-tab-icon {
+.lh-mobile .lh-tab[data-selected] .lh-tab-icon {
 	transform: translateY(-1px) scale(1.08);
 }
 .lh-mobile :is([data-testid="dictation-toggle"], [data-testid="stats-model"], [data-testid="stats-thinking"], [data-testid="attach-files"], [data-testid="plan-chip"], [data-testid="mobile-back"]) {
@@ -1398,8 +1409,6 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 @media (prefers-reduced-motion: reduce) {
 	.lh-mobile [data-screen-motion],
 	.lh-mobile .lh-list-enter,
-	.lh-mobile [data-testid="side-thread-popover"],
-	.lh-mobile-graph [data-graph-node-card],
 	.lh-mobile [data-right-panel]:not([hidden]),
 	.lh-mobile :is([data-testid="plan-popup"], [data-testid="mermaid-overlay"], [data-testid="attachment-popup"]),
 	.lh-mobile [data-testid="mobile-connection"] > span,
@@ -1407,7 +1416,222 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 		animation: none;
 	}
 	.lh-mobile .lh-press:active,
-	.lh-mobile .lh-tab[aria-current="page"] .lh-tab-icon {
+	.lh-mobile .lh-tab[data-selected] .lh-tab-icon {
 		transform: none;
+	}
+}
+
+/* Bottom-sheet chrome: grab handle; header with ✕ left, title centered. */
+.lh-sheet-handle {
+	display: block;
+	align-self: center;
+	margin-inline: auto;
+	width: 2.5rem;
+	height: 1.25rem;
+	flex: none;
+	touch-action: none;
+	position: relative;
+	cursor: grab;
+}
+.lh-sheet-handle::after {
+	content: "";
+	position: absolute;
+	inset: 0.5rem 0 auto;
+	height: 0.3rem;
+	border-radius: 9999px;
+	background: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-testid="side-thread-header"] {
+	touch-action: none;
+	min-height: 2.5rem;
+	margin-top: -0.25rem;
+	user-select: none;
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-testid="side-thread-header"] > [aria-label="Close side conversation"] {
+	order: -1;
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-testid="side-thread-header"] > svg {
+	display: none;
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-testid="side-thread-header"] > span {
+	text-align: center;
+	font-size: 0.8125rem;
+	color: var(--foreground);
+	letter-spacing: 0.02em;
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-testid="side-thread-header"] button {
+	width: 2.25rem;
+	height: 2.25rem;
+}
+.lh-mobile [data-testid="side-thread-popover"] [data-side-scroll] {
+	overscroll-behavior: contain;
+}
+[data-sheet-backdrop] {
+	will-change: opacity;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* List screens sit above the fixed tab bar; the bar steps aside while typing. */
+.lh-mobile .lh-tab-screen {
+	height: calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
+}
+.lh-mobile:has(:is(input, textarea):focus) .lh-mobile-tabbar {
+	transform: translateY(110%);
+}
+.lh-mobile .lh-mobile-tabbar {
+	transition: transform 260ms var(--lh-ease-out);
+}
+/* The tab highlight glides (with a little overshoot) to the chosen tab:
+   the same curve and duration as the Teaching/Practice/All slider. Only
+   transform changes, on its own compositor layer, and the bar is solid
+   (no backdrop blur to recompute every frame). */
+.lh-tab-pill {
+	position: absolute;
+	top: 0.375rem;
+	bottom: calc(0.375rem + env(safe-area-inset-bottom));
+	left: 0;
+	width: calc(100% / 3);
+	pointer-events: none;
+	will-change: transform;
+	backface-visibility: hidden;
+	transition: transform 380ms cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+.lh-tab-pill::before {
+	content: "";
+	position: absolute;
+	inset: 0 1.25rem;
+	border-radius: 1rem;
+	background: var(--accent);
+}
+.lh-mobile .lh-mobile-tabbar {
+	contain: layout paint;
+}
+.lh-mobile .lh-tab {
+	position: relative;
+	z-index: 1;
+	-webkit-tap-highlight-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+	.lh-tab-pill,
+	.lh-mobile .lh-mobile-tabbar {
+		transition: none;
+	}
+}
+
+/* Sessions: the Teaching/Practice/All highlight glides like the tab pill. */
+.lh-segment-pill {
+	position: absolute;
+	top: 0.25rem;
+	bottom: 0.25rem;
+	left: 0.25rem;
+	width: calc((100% - 0.5rem) / 3);
+	border-radius: 0.5rem;
+	background: var(--accent);
+	pointer-events: none;
+	transition: transform 380ms cubic-bezier(0.34, 1.35, 0.64, 1);
+}
+/* Loading placeholders: a soft light sweeping across. */
+.lh-shimmer {
+	display: block;
+	background: linear-gradient(90deg,
+		color-mix(in oklab, var(--muted) 70%, transparent) 0%,
+		color-mix(in oklab, var(--muted-foreground) 22%, transparent) 40%,
+		color-mix(in oklab, var(--muted) 70%, transparent) 80%);
+	background-size: 250% 100%;
+	animation: lh-shimmer 1.3s linear infinite;
+}
+@keyframes lh-shimmer {
+	from { background-position: 100% 0; }
+	to { background-position: -150% 0; }
+}
+/* Pull to refresh: the ring fills with the pull (--pull 0→1), then spins. */
+.lh-pull {
+	--pull: 0;
+}
+.lh-pull-ring {
+	width: 1.5rem;
+	height: 1.5rem;
+	margin-bottom: 0.75rem;
+	border-radius: 9999px;
+	background: conic-gradient(var(--foreground) calc(var(--pull) * 360deg), transparent 0);
+	-webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+	mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+	opacity: calc(0.25 + var(--pull) * 0.75);
+	transform: rotate(calc(var(--pull) * 220deg)) scale(calc(0.6 + var(--pull) * 0.4));
+}
+.lh-pull[data-pull-phase="armed"] .lh-pull-ring {
+	transform: rotate(220deg) scale(1.08);
+	transition: transform 160ms var(--lh-ease-out);
+}
+.lh-pull[data-pull-phase="refreshing"] .lh-pull-ring {
+	background: conic-gradient(var(--foreground) 270deg, transparent 0);
+	animation: lh-spin 700ms linear infinite;
+	opacity: 1;
+}
+@keyframes lh-spin {
+	to { transform: rotate(360deg); }
+}
+/* Title morph between the list and the lesson header (View Transitions). */
+.lh-mobile [data-plugin-chrome-title] {
+	view-transition-name: lh-session-title;
+}
+html[data-lh-view-transition] .lh-mobile [data-screen-motion] {
+	animation: none;
+}
+::view-transition-group(lh-session-title) {
+	animation-duration: 340ms;
+	animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 260ms;
+}
+html[data-lh-view-transition="open"]::view-transition-new(root) {
+	animation: lh-push-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-lh-view-transition="back"]::view-transition-old(root) {
+	animation: lh-push-out 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-lh-view-transition="back"]::view-transition-new(root) {
+	animation: lh-fade-in 220ms ease both;
+}
+@keyframes lh-push-out {
+	to { opacity: 0; transform: translateX(28px); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.lh-segment-pill { transition: none; }
+	.lh-shimmer, .lh-pull[data-pull-phase="refreshing"] .lh-pull-ring { animation: none; }
+}
+
+/* Lesson: the newest turn's rows rise in; question and problem cards spring
+   up from the composer; the mic breathes while recording. */
+@keyframes lh-dock-up {
+	from { opacity: 0; transform: translateY(28px) scale(0.98); }
+	to { opacity: 1; transform: none; }
+}
+@keyframes lh-mic-pulse {
+	0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 45%, transparent); }
+	70% { box-shadow: 0 0 0 12px transparent; }
+	100% { box-shadow: 0 0 0 0 transparent; }
+}
+.lh-mobile [data-transcript-row]:not([data-older-transcript-row]) {
+	animation: lh-rise-in 380ms var(--lh-ease-out) both;
+}
+.lh-mobile :is([data-testid="question-dock"], [data-testid="practice-dock"], [data-testid="problem-card"], [data-testid="plugin-question-dock"], [data-testid="plugin-problem-dock"]) {
+	animation: lh-dock-up 460ms cubic-bezier(0.34, 1.3, 0.64, 1) both;
+}
+.lh-mobile [data-testid="dictation-bar"] [aria-label="Stop dictation"] {
+	border-radius: 9999px;
+	animation: lh-mic-pulse 1.6s ease-out infinite;
+}
+.lh-mobile [data-testid="dictation-bar"] {
+	animation: lh-fade-in 200ms var(--lh-ease-fade) both;
+}
+@media (prefers-reduced-motion: reduce) {
+	.lh-mobile [data-transcript-row],
+	.lh-mobile :is([data-testid="question-dock"], [data-testid="practice-dock"], [data-testid="problem-card"], [data-testid="plugin-question-dock"], [data-testid="plugin-problem-dock"]),
+	.lh-mobile [data-testid="dictation-bar"],
+	.lh-mobile [data-testid="dictation-bar"] [aria-label="Stop dictation"] {
+		animation: none;
 	}
 }

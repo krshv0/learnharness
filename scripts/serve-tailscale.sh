@@ -66,7 +66,8 @@ if [ "$MODE" = https ]; then
 		|| die "could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS Certificates in the Tailscale admin console, or run with --http."
 	# The API accepts this host name only when it is listed explicitly.
 	export LH_ALLOWED_HOSTS="${LH_ALLOWED_HOSTS:+$LH_ALLOWED_HOSTS,}$DNS_NAME"
-	tailscale serve --bg "$PORT" >/dev/null \
+	echo "Sharing port $PORT with tailscale serve… (the first time, Tailscale may print a link to enable Serve: open it and approve)"
+	tailscale serve --bg "$PORT" \
 		|| die "tailscale serve failed. Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with --http."
 	# tailscale serve → a loopback proxy that restates https (scripts/https-forwarding-proxy.mjs) → Next.
 	NEXT_PORT=$((PORT + 1))

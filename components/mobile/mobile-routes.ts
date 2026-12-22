@@ -10,6 +10,9 @@ import { createContext, useCallback, useContext } from "react";
  */
 export const MOBILE_ROOT = "/m";
 
+/** The /m tab bar's height (min-h-14), for sheets that rest above it. */
+export const MOBILE_TAB_BAR_PX = 56;
+
 /** localStorage key: the learner chose the desktop site on a phone. */
 export const DESKTOP_SITE_KEY = "lh.desktopSite";
 

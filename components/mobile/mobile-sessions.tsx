@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { DumbbellIcon, PlusIcon, SearchIcon } from "lucide-react";
 import type { ChatListItem } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
@@ -10,6 +11,9 @@ import { sessionMeta } from "@/components/sidebar";
 import { cn } from "@/lib/utils";
 import { MOBILE_ROOT } from "./mobile-routes";
 import { MobileScreen, useOpenDesktopSite } from "./mobile-shell";
+import { usePullToRefresh } from "./pull-to-refresh";
+import { openSessionWithTransition } from "./view-transition";
+import { haptic } from "./haptics";
 
 type KindFilter = "all" | "teach" | "practice";
 
@@ -30,6 +34,8 @@ export function MobileSessions() {
 	const [query, setQuery] = useState("");
 	const inFlight = useRef(false);
 	const openDesktop = useOpenDesktopSite();
+	const router = useRouter();
+	const bodyRef = useRef<HTMLDivElement>(null);
 
 	const refresh = useCallback(async () => {
 		if (inFlight.current) return;
@@ -63,17 +69,24 @@ export function MobileSessions() {
 	}, [refresh]);
 
 	const shown = useMemo(() => (chats ? visibleSessions(chats, kind, query) : null), [chats, kind, query]);
+	const pull = usePullToRefresh(bodyRef, async () => { inFlight.current = false; await refresh(); haptic("success"); });
+	const kinds = ["teach", "practice", "all"] as const;
 
 	return (
 		<MobileScreen
 			title="Sessions"
-			tab="Sessions"
+			bodyRef={bodyRef}
 			actions={(
 				<button type="button" onClick={() => openDesktop("/")} className="rounded-md px-2 py-1 font-ui text-xs text-muted-foreground active:bg-accent">
 					Desktop site
 				</button>
 			)}
 		>
+			{/* Pull to refresh: a ring that fills as you pull, then spins. */}
+			<div ref={pull.indicatorRef} aria-hidden="true" data-pull-phase={pull.phase} className="lh-pull flex h-0 items-end justify-center overflow-hidden">
+				<span className="lh-pull-ring" />
+			</div>
+			<span className="sr-only" role="status">{pull.phase === "refreshing" ? "Refreshing sessions" : ""}</span>
 			<div className="flex flex-col gap-3 px-4 pt-4">
 				<div className="grid grid-cols-2 gap-2">
 					<Link href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
@@ -94,15 +107,16 @@ export function MobileSessions() {
 						className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
 					/>
 				</label>
-				<div role="tablist" aria-label="Session kind" className="grid grid-cols-3 rounded-xl border border-border p-1">
-					{(["teach", "practice", "all"] as const).map((k) => (
+				<div role="tablist" aria-label="Session kind" className="relative grid grid-cols-3 rounded-xl border border-border p-1">
+					<span aria-hidden="true" className="lh-segment-pill" style={{ transform: `translateX(${kinds.indexOf(kind) * 100}%)` }} />
+					{kinds.map((k) => (
 						<button
 							key={k}
 							type="button"
 							role="tab"
 							aria-selected={kind === k}
-							onClick={() => setKind(k)}
-							className={cn("min-h-9 rounded-lg font-ui text-xs uppercase tracking-wide transition-colors duration-200", kind === k ? "bg-accent text-foreground" : "text-muted-foreground")}
+							onClick={() => { if (k !== kind) haptic("tick"); setKind(k); }}
+							className={cn("relative z-[1] min-h-9 rounded-lg font-ui text-xs uppercase tracking-wide transition-colors duration-200", kind === k ? "text-foreground" : "text-muted-foreground")}
 						>
 							{k === "teach" ? "Teaching" : k === "practice" ? "Practice" : "All"}
 						</button>
@@ -111,13 +125,32 @@ export function MobileSessions() {
 			</div>
 			{failed && <p role="alert" className="mx-4 mt-3 rounded-lg border border-destructive/50 px-3 py-2 text-sm text-destructive">Can&apos;t reach the LearnHarness server. Check that your computer is awake and Tailscale is connected.</p>}
 			<ul className="mt-2 pb-4" data-testid="mobile-session-list">
-				{shown === null && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">Loading…</li>}
+				{shown === null && Array.from({ length: 6 }, (_, index) => (
+					<li key={index} aria-hidden="true" className="flex min-h-16 flex-col justify-center gap-2 border-b border-border/60 px-4 py-3">
+						<span className="lh-shimmer h-4 rounded" style={{ width: `${72 - index * 7}%` }} />
+						<span className="lh-shimmer h-3 w-24 rounded" />
+					</li>
+				))}
+				{shown === null && <li className="sr-only">Loading sessions…</li>}
 				{shown?.length === 0 && !failed && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">{query || kind !== "all" ? "No matching sessions." : "No sessions yet."}</li>}
 				{shown?.map((chat, index) => (
 					<li key={chat.id} className="lh-list-enter" style={{ animationDelay: `${Math.min(index, 12) * 24}ms` }}>
-						<Link href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`} className="lh-press-soft flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent">
+						<Link
+							href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`}
+							onClick={(event) => {
+								if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+								event.preventDefault();
+								const href = `${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`;
+								const title = event.currentTarget.querySelector<HTMLElement>("[data-session-row-title]");
+								openSessionWithTransition(title, chat.id, () => router.push(href));
+							}}
+							className="lh-press-soft flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent"
+						>
 							<div className="min-w-0 flex-1">
-								<div className="truncate font-sans text-base text-foreground">{chat.title || "Untitled session"}</div>
+								<div
+									data-session-row-title={chat.id}
+									className="truncate font-sans text-base text-foreground"
+								>{chat.title || "Untitled session"}</div>
 								<div className={cn("mt-0.5 font-ui text-xs", chat.pendingQuestion || chat.pendingProblem ? "text-primary" : "text-muted-foreground")}>{sessionMeta(chat)}</div>
 							</div>
 							{chat.busy && <BrailleSpinner className="shrink-0 text-muted-foreground" />}
