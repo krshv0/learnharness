@@ -24,7 +24,8 @@ if (-not $Http) {
 	$dnsName = ((tailscale status --json | ConvertFrom-Json).Self.DNSName).TrimEnd(".")
 	if (-not $dnsName) { throw "Could not read this machine's Tailscale DNS name. Enable MagicDNS and HTTPS Certificates in the Tailscale admin console, or run with -Http." }
 	$env:LH_ALLOWED_HOSTS = (@($env:LH_ALLOWED_HOSTS, $dnsName) | Where-Object { $_ }) -join ","
-	tailscale serve --bg $Port | Out-Null
+	Write-Host "Sharing port $Port with tailscale serve... (the first time, Tailscale may print a link to enable Serve: open it and approve)"
+	tailscale serve --bg $Port
 	if ($LASTEXITCODE -ne 0) { throw "tailscale serve failed. Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with -Http." }
 	# tailscale serve -> a loopback proxy that restates https (scripts/https-forwarding-proxy.mjs) -> Next.
 	$nextPort = $Port + 1
