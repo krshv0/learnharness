@@ -26,12 +26,13 @@ export function screenForPath(pathname: string): MobileScreenName {
 
 /** The saved settings, from the phone's copy when there is one. Undefined
  *  while loading; null when nothing is available. */
+let lastSettings: UserSettings | null | undefined;
 export function useSavedSettings(): UserSettings | null | undefined {
-	const [settings, setSettings] = useState<UserSettings | null | undefined>(undefined);
+	const [settings, setSettings] = useState<UserSettings | null | undefined>(lastSettings);
 	useEffect(() => {
 		let alive = true;
 		const read = () => fetch("/api/settings").then((response) => response.ok ? response.json() as Promise<{ settings: UserSettings | null }> : Promise.reject(new Error("settings")))
-			.then((body) => { if (alive) setSettings(body.settings); }, () => { if (alive) setSettings((current) => current ?? null); });
+			.then((body) => { lastSettings = body.settings; if (alive) setSettings(body.settings); }, () => { if (alive) setSettings((current) => current ?? null); });
 		void read();
 		const onChanged = (event: Event) => { if ((event as CustomEvent<string>).detail === "/api/settings") void read(); };
 		window.addEventListener(PHONE_DATA_CHANGED, onChanged);

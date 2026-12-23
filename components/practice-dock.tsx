@@ -66,6 +66,15 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
+/** One plain line of a Markdown statement, for the collapsed bar: a heading
+ *  names the problem on its own, and marks aren't shown as text. */
+export function statementPreview(saved: string): string {
+	const statement = String(saved); // some saved problems hold a bare number
+	const [first = ""] = statement.trim().split("\n");
+	const heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(first)?.[1];
+	return (heading ?? statement).replace(/```[\s\S]*?(```|$)/g, " ").replace(/^#{1,6}\s+/gm, "").replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\s+/g, " ").trim();
+}
+
 export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const clipboard = useLearnerImageClipboard(Boolean(expanded && onPrepareSubmission && !customInput));
@@ -143,7 +152,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			>
 				<ChevronRightIcon className="size-4 shrink-0 rotate-90" />
 				<span className="font-medium">Problem</span>
-				<span className="min-w-0 flex-1 truncate">{input.statement}</span>
+				<span className="min-w-0 flex-1 truncate">{statementPreview(input.statement)}</span>
 			</button>
 		);
 	if (!expanded && !customInput) return bar;
@@ -212,7 +221,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
 				<div className="flex items-center justify-between gap-2 p-1">
-					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+					<span aria-hidden data-keyboard-hint={compactionRunning ? undefined : ""} className="pl-1.5 text-xs text-muted-foreground">
 						{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 					</span>
 					<Button

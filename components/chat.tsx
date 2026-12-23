@@ -102,8 +102,9 @@ import { revealCitationSource } from "@/components/citation-source";
 import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useNativeFloatingSideThread } from "./native-floating-side-thread";
-import { useAppHref, useAppNavigate } from "@/components/mobile/mobile-routes";
-import { phoneDraft } from "@/components/mobile/offline/phone-runtime";
+import { useAppHref, useAppNavigate, useIsMobileRoute } from "@/components/mobile/mobile-routes";
+import { phoneDraft, usePhoneStatus } from "@/components/mobile/offline/phone-runtime";
+import { useRecentFirst } from "@/components/mobile/recent-first";
 import { PracticeDock } from "@/components/practice-dock";
 import { PluginProblemDockContent, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
@@ -335,7 +336,9 @@ export function Chat({
 	const panelContextReader = useRef<(() => Extract<PluginPageActionContext, { surface: "session" }> | undefined) | undefined>(undefined);
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === appHref(`/chat/${encodeURIComponent(chatId)}`), viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
 		panelView: ["session", chatId], readSessionPanel: () => panelContextReader.current?.() });
-	const { rows: transcriptRows, reportDemoOpen } = useDemoTranscriptRows(messages, replayDemoIds, surfaceTarget);
+	const { rows: allTranscriptRows, reportDemoOpen } = useDemoTranscriptRows(messages, replayDemoIds, surfaceTarget);
+	const onPhone = useIsMobileRoute();
+	const transcriptRows = useRecentFirst(allTranscriptRows, onPhone);
 	const { manager: pluginManager, snapshot: pluginSnapshot } = usePlugins();
 	const [, submissionChanged] = useState(0);
 	const [preparationError, setPreparationError] = useState<string>();
@@ -601,6 +604,8 @@ export function Chat({
 		// canonical read; a retained identity ref cannot certify a connection.
 		if (pluginCanonicalIdentity) void reconcile();
 	}, [pluginCanonicalIdentity, reconcile]);
+	// A read that failed while the server was away is retried when it is back.
+	useServerResync(() => { if (reconciliation === "failed") void reconcile(); });
 	useServerEvent("plugins-changed", () => {
 		if ((pluginOwnsDock || pluginProblemIdentity) && status !== "submitted" && status !== "streaming") void reconcile();
 	});
@@ -2189,7 +2194,7 @@ export function Chat({
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
 							    mousedown handler. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div data-title-spacer="" className="min-w-4 flex-1" aria-hidden="true" />
 						</>
 					) : (
 					<>
@@ -2213,7 +2218,7 @@ export function Chat({
 						</Hint>
 							{/* flex-1 spacer: keeps the chips at the right edge AND stays a
 							    drag surface (no carve-out) — the freed bar is grippable. */}
-							<div className="min-w-4 flex-1" aria-hidden="true" />
+							<div data-title-spacer="" className="min-w-4 flex-1" aria-hidden="true" />
 					</>
 					)}
 					{/* The plan chip (owner, plan-placement round): session-level
@@ -2331,7 +2336,8 @@ export function Chat({
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
 					onModelChange={recordSelectedModel}
-					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
+					// Phones have no flank to draw it in, and laying it out is not free.
+					plan={hasPlan && !onPhone ? <PlanMarginalia messages={messages} /> : undefined}
 					onOpenPlan={openPlan}
 					requiresReveal={requiresReveal}
 					readingThinking={readingThinkingSeed.value}
@@ -2758,6 +2764,7 @@ export function DockOverlay({
 }) {
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const phoneOffline = usePhoneStatus().state === "offline";
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
@@ -3220,7 +3227,7 @@ export function DockOverlay({
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
-					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
+					{reconciliation === "failed" && (phoneOffline ? <p role="status" className="mb-2 px-1 text-center font-ui text-xs text-muted-foreground">Offline. You can submit once your computer is reachable.</p> : <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>)}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
 					    one-liners above the shell - right-aligned to where its corner
 					    rounding starts, truncated, no background, no container. A

@@ -1714,10 +1714,6 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	--lh-ease-out: cubic-bezier(0.32, 0.72, 0, 1);
 	--lh-ease-fade: cubic-bezier(0.2, 0, 0, 1);
 }
-@keyframes lh-push-in {
-	from { opacity: 0; transform: translateX(28px); }
-	to { opacity: 1; transform: none; }
-}
 @keyframes lh-fade-in {
 	from { opacity: 0; }
 	to { opacity: 1; }
@@ -1738,15 +1734,11 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	from { opacity: 0; transform: translateY(-120%); }
 	to { opacity: 1; transform: none; }
 }
-/* Screens: lessons push in from the side, tab screens crossfade. Only the
-   entry is animated, so the motion never delays the new screen. */
+/* Switching tabs fades the new screen in. Lessons slide: see View Transitions. */
 /* "backwards" fill: once played, the animation lets go, so a swipe can move
    the screen with inline transforms. */
-.lh-mobile [data-screen-motion="push"] {
-	animation: lh-push-in 280ms var(--lh-ease-out) backwards;
-}
 .lh-mobile [data-screen-motion="fade"] {
-	animation: lh-fade-in 180ms var(--lh-ease-fade) backwards;
+	animation: lh-fade-in 120ms var(--lh-ease-fade) backwards;
 }
 /* Session rows rise in, gently staggered (delays set inline). */
 .lh-mobile .lh-list-enter {
@@ -1773,6 +1765,24 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 }
 @keyframes lh-sheet-up {
 	from { transform: translateY(100%); }
+}
+/* Lesson header: the title takes the room the desktop spacer leaves. */
+.lh-mobile header [data-plugin-chrome-title] {
+	flex: 1 1 0%;
+	font-size: 1.375rem;
+	line-height: 1.75rem;
+}
+.lh-mobile header [data-title-spacer] {
+	display: none;
+}
+/* Code in a table keeps its words whole; the table scrolls sideways. */
+.lh-mobile [data-session-surface] :is(td, th),
+.lh-mobile [data-session-surface] :is(td, th) [data-streamdown="inline-code"]:not(:where([data-question-preview] *)) {
+	overflow-wrap: break-word;
+}
+/* There is no Shift or Enter key to explain. */
+.lh-mobile [data-keyboard-hint] {
+	visibility: hidden;
 }
 /* Press feedback. */
 .lh-mobile .lh-press {
@@ -1861,11 +1871,13 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	-webkit-tap-highlight-color: transparent;
 }
 
-/* List screens sit above the fixed tab bar; the bar steps aside while typing. */
+/* List screens sit above the fixed tab bar; the bar steps aside while typing
+   (data-typing is set by the shell: a :has() here made every change in a
+   lesson restyle the whole screen). */
 .lh-mobile .lh-tab-screen {
 	height: calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
 }
-.lh-mobile:has(:is(input, textarea):focus) .lh-mobile-tabbar {
+.lh-mobile[data-typing] .lh-mobile-tabbar {
 	transform: translateY(110%);
 }
 .lh-mobile .lh-mobile-tabbar {
@@ -1961,32 +1973,45 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 @keyframes lh-spin {
 	to { transform: rotate(360deg); }
 }
-/* Title morph between the list and the lesson header (View Transitions). */
-.lh-mobile [data-plugin-chrome-title] {
-	view-transition-name: lh-session-title;
-}
-html[data-lh-view-transition] .lh-mobile [data-screen-motion] {
+/* The lesson slides over the list, and away again (View Transitions). Only
+   transforms move, so the slide keeps going while the lesson renders. */
+::view-transition-group(root) {
 	animation: none;
 }
-::view-transition-group(lh-session-title) {
-	animation-duration: 340ms;
-	animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+::view-transition-image-pair(root) {
+	isolation: auto;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
-	animation-duration: 260ms;
+	animation: none;
+	mix-blend-mode: normal;
 }
 html[data-lh-view-transition="open"]::view-transition-new(root) {
-	animation: lh-push-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+	animation: lh-slide-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-lh-view-transition="open"]::view-transition-old(root) {
+	animation: lh-slide-under 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 html[data-lh-view-transition="back"]::view-transition-old(root) {
-	animation: lh-push-out 260ms cubic-bezier(0.32, 0.72, 0, 1) both;
+	z-index: 1;
+	animation: lh-slide-out 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 html[data-lh-view-transition="back"]::view-transition-new(root) {
-	animation: lh-fade-in 220ms ease both;
+	animation: lh-slide-over 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
-@keyframes lh-push-out {
-	to { opacity: 0; transform: translateX(28px); }
+@keyframes lh-slide-in { from { transform: translateX(100%); } }
+@keyframes lh-slide-out { to { transform: translateX(100%); } }
+@keyframes lh-slide-under { to { transform: translateX(-22%); opacity: 0.6; } }
+@keyframes lh-slide-over { from { transform: translateX(-22%); opacity: 0.6; } }
+/* The conversation appears in the frame once it is in place. */
+.lh-mobile [data-lesson-opening] [role="log"] {
+	animation: lh-fade-in 140ms var(--lh-ease-fade) both;
+}
+/* Entrances belong to what arrives while you are looking. What a lesson
+   opens with is simply there. A zero duration (not "none") matters: removing
+   the attribute must not start these animations again. */
+.lh-mobile [data-lesson-opening] :is([data-transcript-row], [data-testid$="-dock"], [data-testid="problem-card"]) {
+	animation-duration: 0s !important;
 }
 @media (prefers-reduced-motion: reduce) {
 	.lh-segment-pill { transition: none; }
