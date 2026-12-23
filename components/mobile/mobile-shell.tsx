@@ -37,11 +37,26 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 			const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
 			if (!link || link.dataset.phoneLink !== undefined || link.target || link.origin !== window.location.origin || !isMobilePath(link.pathname)) return;
 			event.preventDefault();
-			openMobileScreen(link.pathname + link.search);
+			openMobileScreen(link.pathname + link.search + link.hash);
 		};
 		document.addEventListener("click", onClick, true);
 		return () => document.removeEventListener("click", onClick, true);
 	}, []);
+	// Screens scroll inside themselves. Without this, pulling down anywhere
+	// else starts the browser's own pull-to-refresh over the header.
+	useEffect(() => {
+		const root = document.documentElement, before = root.style.overscrollBehavior;
+		root.style.overscrollBehavior = "none";
+		return () => { root.style.overscrollBehavior = before; };
+	}, []);
+	// The tab bar steps aside while typing.
+	useEffect(() => {
+		if (!contentRoot) return;
+		const update = () => contentRoot.toggleAttribute("data-typing", !!document.activeElement?.matches("input, textarea") && contentRoot.contains(document.activeElement));
+		contentRoot.addEventListener("focusin", update);
+		contentRoot.addEventListener("focusout", update);
+		return () => { contentRoot.removeEventListener("focusin", update); contentRoot.removeEventListener("focusout", update); };
+	}, [contentRoot]);
 	// A short pulse when an answer or message is sent.
 	useEffect(() => {
 		const onClick = (event: MouseEvent) => {
@@ -55,6 +70,10 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 		// Opening /m on purpose undoes an earlier "Desktop site" choice.
 		try { window.localStorage.removeItem(DESKTOP_SITE_KEY); } catch { /* storage unavailable */ }
 	}, []);
+	// Which screen this one replaced, settled once per change of address.
+	const [route, setRoute] = useState({ pathname, betweenTabs: false });
+	if (route.pathname !== pathname) setRoute({ pathname, betweenTabs: !!tabForPath(route.pathname) && !!tabForPath(pathname) });
+	const betweenTabs = route.betweenTabs;
 	if (!opened) return <div data-mobile-root="" className="lh-mobile min-h-dvh w-full" />;
 	return (
 		<MobileRouteContext.Provider value={true}>
@@ -62,8 +81,8 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 				<HostContentRootContext.Provider value={contentRoot}>
 					<InteractionLayersProvider><SettingsDialogProvider>
 						<div ref={setContentRoot} data-mobile-root="" className="lh-mobile relative isolate flex min-h-dvh w-full min-w-0 flex-col">
-							{/* Entry motion per screen: lessons slide in, tab screens crossfade. */}
-							<div key={pathname} ref={setScreen} data-screen-motion={screenMotion(pathname)} className="lh-screen-enter flex min-h-dvh w-full min-w-0 flex-col">
+							{/* Tabs fade in; lessons slide (view-transition.ts). */}
+							<div key={pathname} ref={setScreen} data-screen-motion={betweenTabs ? "fade" : undefined} className="lh-screen-enter flex min-h-dvh w-full min-w-0 flex-col">
 								{children}
 							</div>
 							{/* One persistent tab bar for the list screens, so its

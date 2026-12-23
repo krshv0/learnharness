@@ -9,6 +9,7 @@ import { sessionMeta } from "@/components/sidebar";
 import { cn } from "@/lib/utils";
 import { MOBILE_ROOT, openMobileScreen } from "./mobile-routes";
 import { phoneData, usePhoneStatus } from "./offline/phone-runtime";
+import { warmSession } from "./session-cache";
 import { SyncStatus } from "./offline/sync-status";
 import { HeldDeletions, SessionActions } from "./session-actions";
 import { MobileScreen, useOpenDesktopSite } from "./mobile-shell";
@@ -27,9 +28,14 @@ export function visibleSessions(chats: readonly ChatListItem[], kind: KindFilter
 		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
 }
 
+/** The list as last shown: coming back to it starts from here, not from a
+ *  loading state. */
+let lastChats: ChatListItem[] | null = null;
+let entered = false;
+
 /** /m — every session on the server, the same list the desktop sidebar shows. */
 export function MobileSessions() {
-	const [chats, setChats] = useState<ChatListItem[] | null>(null);
+	const [chats, setChats] = useState<ChatListItem[] | null>(lastChats);
 	const [failed, setFailed] = useState(false);
 	const [kind, setKind] = useState<KindFilter>("all");
 	const [query, setQuery] = useState("");
@@ -47,6 +53,7 @@ export function MobileSessions() {
 			const res = await fetch("/api/chats", { cache: "no-store" });
 			if (!res.ok) throw new Error(`status ${res.status}`);
 			const body = (await res.json()) as { chats: ChatListItem[] };
+			lastChats = body.chats;
 			setChats(body.chats);
 			setFailed(false);
 		} catch {
@@ -73,6 +80,9 @@ export function MobileSessions() {
 
 	const shown = useMemo(() => (chats ? visibleSessions(chats, kind, query) : null), [chats, kind, query]);
 	const pull = usePullToRefresh(bodyRef, async () => { inFlight.current = false; await phoneData()?.sync(); await refresh(); haptic("success"); });
+	// Rows rise in the first time only.
+	const [entering] = useState(!entered);
+	useEffect(() => { if (shown?.length) entered = true; }, [shown]);
 	const kinds = ["teach", "practice", "all"] as const;
 
 	return (
@@ -139,16 +149,19 @@ export function MobileSessions() {
 				{shown === null && <li className="sr-only">Loading sessions…</li>}
 				{shown?.length === 0 && !failed && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">{query || kind !== "all" ? "No matching sessions." : "No sessions yet."}</li>}
 				{shown?.map((chat, index) => (
-					<li key={chat.id} className="lh-list-enter flex border-b border-border/60" style={{ animationDelay: `${Math.min(index, 12) * 24}ms` }}>
+					<li key={chat.id} className={cn("flex border-b border-border/60", entering && "lh-list-enter")} style={entering ? { animationDelay: `${Math.min(index, 12) * 24}ms` } : undefined}>
 						<a
 							data-phone-link=""
 							href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`}
+							// The finger is down for ~100 ms before the tap lands:
+							// enough to have the session read and parsed.
+							onPointerDown={() => warmSession(chat.id, chat.title)}
 							onClick={(event) => {
 								if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 								event.preventDefault();
 								const href = `${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`;
-								const title = event.currentTarget.querySelector<HTMLElement>("[data-session-row-title]");
-								openSessionWithTransition(title, chat.id, () => openMobileScreen(href));
+								warmSession(chat.id, chat.title);
+								openSessionWithTransition(chat.id, () => openMobileScreen(href));
 							}}
 							className="lh-press-soft flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 pl-4 active:bg-accent"
 						>
