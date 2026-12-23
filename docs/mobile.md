@@ -44,6 +44,7 @@ The phone keeps its own copy of the app and your data. Screens open from that co
 
 - **Unsent messages** stay as drafts. They are never sent by themselves; tap send again once you're connected.
 - **Renames and deletions** wait on the phone and are sent when the computer is back. The latest rename wins. If a session you deleted has new messages on the computer, the phone asks before deleting it.
+- **After changing the theme**, the strip behind Android's gesture bar keeps the old color until Android refreshes the installed app, which can take a day or more. Removing the app from the phone and installing it again updates it at once.
 - **Updates to the app** download in the background and apply the next time you open it.
 - **Settings → This phone** shows what is saved and removes it. Your sessions are stored on the phone and protected only by its screen lock, so remove them before handing the phone on.
 
