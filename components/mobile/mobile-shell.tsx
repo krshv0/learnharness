@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronLeftIcon, ListIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
 import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/host-content-root";
 import { InteractionLayersProvider } from "@/components/interaction-layers";
@@ -12,7 +10,8 @@ import { MobileConnectionBanner } from "./mobile-connection";
 import { haptic } from "./haptics";
 import { backWithTransition } from "./view-transition";
 import { useLessonSwipes } from "./swipe-nav";
-import { DESKTOP_SITE_KEY, MOBILE_ROOT, MobileRouteContext, toMobileHref } from "./mobile-routes";
+import { DESKTOP_SITE_KEY, isMobilePath, MOBILE_ROOT, MobileRouteContext, openMobileScreen, toMobileHref } from "./mobile-routes";
+import { PhoneSync } from "./offline/phone-runtime";
 
 /**
  * The /m host frame: the same providers the desktop AppShell supplies to
@@ -23,12 +22,26 @@ import { DESKTOP_SITE_KEY, MOBILE_ROOT, MobileRouteContext, toMobileHref } from 
 export function MobileAppShell({ pathname, children }: { pathname: string; children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const [screen, setScreen] = useState<HTMLElement | null>(null);
-	const router = useRouter();
+	// The saved page is the same file for every screen, so the first render
+	// shows none of them; the address decides right after.
+	const opened = useSyncExternalStore(nothing, () => true, () => false);
 	// Lessons: swipe from the left edge to go back (or to leave a pinned
 	// side-question tab), from the right edge to open a pinned one.
 	useLessonSwipes(screen, screenMotion(pathname) === "push", () => {
-		if (window.history.length > 1) router.back(); else router.push(MOBILE_ROOT);
+		backToSessions();
 	});
+	// Links to phone screens from shared components (graph details, notes).
+	useEffect(() => {
+		const onClick = (event: MouseEvent) => {
+			if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+			const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+			if (!link || link.dataset.phoneLink !== undefined || link.target || link.origin !== window.location.origin || !isMobilePath(link.pathname)) return;
+			event.preventDefault();
+			openMobileScreen(link.pathname + link.search);
+		};
+		document.addEventListener("click", onClick, true);
+		return () => document.removeEventListener("click", onClick, true);
+	}, []);
 	// A short pulse when an answer or message is sent.
 	useEffect(() => {
 		const onClick = (event: MouseEvent) => {
@@ -42,6 +55,7 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 		// Opening /m on purpose undoes an earlier "Desktop site" choice.
 		try { window.localStorage.removeItem(DESKTOP_SITE_KEY); } catch { /* storage unavailable */ }
 	}, []);
+	if (!opened) return <div data-mobile-root="" className="lh-mobile min-h-dvh w-full" />;
 	return (
 		<MobileRouteContext.Provider value={true}>
 			<HostRouteLifetimeProvider pathname={pathname}>
@@ -57,11 +71,18 @@ export function MobileAppShell({ pathname, children }: { pathname: string; child
 							{tabForPath(pathname) && <MobileTabBar active={tabForPath(pathname)!} />}
 						</div>
 						<MobileConnectionBanner />
+						<PhoneSync />
 					</SettingsDialogProvider></InteractionLayersProvider>
 				</HostContentRootContext.Provider>
 			</HostRouteLifetimeProvider>
 		</MobileRouteContext.Provider>
 	);
+}
+
+const nothing = () => () => {};
+
+function backToSessions() {
+	if (window.history.length > 1) window.history.back(); else openMobileScreen(MOBILE_ROOT);
 }
 
 /** Which entry animation a phone screen uses. */
@@ -75,17 +96,17 @@ export function isPhoneViewport(win: Pick<Window, "matchMedia"> = window): boole
 }
 
 /** Sends phones from a desktop route to its /m counterpart, unless the
- *  learner chose the desktop site. Never runs inside the Electron window. */
+ *  learner chose the desktop site. Never runs inside the Electron window.
+ *  A full load, so the phone's own copy of the data is set up first. */
 export function PhoneRedirect({ pathname }: { pathname: string }) {
-	const router = useRouter();
 	useEffect(() => {
 		if (window.lh) return;
 		let optedOut = false;
 		try { optedOut = window.localStorage.getItem(DESKTOP_SITE_KEY) === "1"; } catch { /* storage unavailable */ }
 		if (optedOut || !isPhoneViewport()) return;
 		const target = toMobileHref(`${pathname}${window.location.search}`);
-		if (target !== `${pathname}${window.location.search}`) router.replace(target);
-	}, [pathname, router]);
+		if (target !== `${pathname}${window.location.search}`) window.location.replace(target);
+	}, [pathname]);
 	return null;
 }
 
@@ -99,7 +120,6 @@ export function useOpenDesktopSite(): (href: string) => void {
 
 /** The lesson header's leading control on phones: back to the sessions list. */
 export function MobileBackButton() {
-	const router = useRouter();
 	return (
 		<button
 			type="button"
@@ -107,7 +127,7 @@ export function MobileBackButton() {
 			data-testid="mobile-back"
 			onClick={() => {
 				haptic("tick");
-				backWithTransition(() => { if (window.history.length > 1) router.back(); else router.push(MOBILE_ROOT); });
+				backWithTransition(backToSessions);
 			}}
 			className="lh-no-drag -ml-1 flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent"
 		>
@@ -149,7 +169,7 @@ export function MobileTabBar({ active }: { active: MobileTab }) {
 		<nav aria-label="Main" data-testid="mobile-tab-bar" className="lh-mobile-tabbar fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background">
 			<span aria-hidden="true" className="lh-tab-pill" style={{ transform: `translate3d(${index * 100}%, 0, 0)` }} />
 			{TABS.map(({ href, label, icon: Icon }) => (
-				<Link
+				<a
 					key={href}
 					href={href}
 					aria-current={active === label ? "page" : undefined}
@@ -163,7 +183,7 @@ export function MobileTabBar({ active }: { active: MobileTab }) {
 				>
 					<Icon className="lh-tab-icon size-5" aria-hidden="true" />
 					{label}
-				</Link>
+				</a>
 			))}
 		</nav>
 	);
@@ -171,8 +191,9 @@ export function MobileTabBar({ active }: { active: MobileTab }) {
 
 /** A list screen: a simple title header and a scrolling body, above the
  *  shell's tab bar. */
-export function MobileScreen({ title, actions, children, bodyClassName, bodyRef }: {
+export function MobileScreen({ title, status, actions, children, bodyClassName, bodyRef }: {
 	title: string;
+	status?: React.ReactNode;
 	actions?: React.ReactNode;
 	children: React.ReactNode;
 	bodyClassName?: string;
@@ -182,7 +203,8 @@ export function MobileScreen({ title, actions, children, bodyClassName, bodyRef 
 		<div className="lh-tab-screen flex min-h-0 flex-col">
 			<header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4">
 				<h1 className="font-title text-2xl tracking-tight">{title}</h1>
-				<div className="ml-auto flex items-center gap-1">{actions}</div>
+				{status}
+				<div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
 			</header>
 			<div ref={bodyRef} className={cn("relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain", bodyClassName)}>{children}</div>
 		</div>

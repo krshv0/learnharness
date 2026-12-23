@@ -59,6 +59,8 @@ import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection, StartExpandedSwitches } from "./appearance-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { PhoneAccessSection } from "./phone-access-section.tsx";
+import { ThisPhoneSection } from "@/components/mobile/offline/this-phone-section";
+import { useIsMobileRoute } from "@/components/mobile/mobile-routes";
 import { PluginsSection } from "./plugins-section.tsx";
 import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
@@ -77,7 +79,8 @@ const SECTIONS = [
 	{ id: "general", label: "General", icon: SettingsIcon },
 ] as const;
 const PHONE_SECTION = { id: "phone", label: "Phone access", icon: SmartphoneIcon } as const;
-type SectionId = (typeof SECTIONS)[number]["id"] | "phone" | "plugins" | "core-plugins" | `plugin:${string}`;
+const THIS_PHONE_SECTION = { id: "this-phone", label: "This phone", icon: SmartphoneIcon } as const;
+type SectionId = (typeof SECTIONS)[number]["id"] | "phone" | "this-phone" | "plugins" | "core-plugins" | `plugin:${string}`;
 
 /** `open(section?, row?)` — the optional ROW deep-links into the Keys
  *  section with that row unfolded (zero-keys wave: the dictation error's
@@ -188,12 +191,15 @@ export function SettingsDialogBody({
 	initialSection = "keys",
 	initialRow = null,
 	navigationRequest = 0,
+	refresh = 0,
 	renderFrame,
 }: {
 	onClose: () => void;
 	/** The runtime supplies the shared modal shell; standalone SSR retains the frame. */
 	renderFrame?: (frame: ReactElement<{ children: ReactNode }>) => ReactNode;
 	initialSection?: SectionId;
+	/** Bumped when the saved settings changed elsewhere: read them again. */
+	refresh?: number;
 	/** Repeated opens must retarget even when the requested section is unchanged. */
 	navigationRequest?: number;
 	/** The keys row to unfold on arrival (null = none). While-open
@@ -266,7 +272,8 @@ export function SettingsDialogBody({
 	}, [missingPlugin, management]);
 	const selected = missingPlugin ? management : active;
 	// Only the desktop app can offer phone access; browsers have no bridge.
-	const builtIn = typeof window !== "undefined" && window.lh?.phoneAccess ? [...SECTIONS, PHONE_SECTION] : SECTIONS;
+	const onPhone = useIsMobileRoute();
+	const builtIn = onPhone ? [THIS_PHONE_SECTION, ...SECTIONS] : typeof window !== "undefined" && window.lh?.phoneAccess ? [...SECTIONS, PHONE_SECTION] : SECTIONS;
 	const navSections: ({ id: SectionId; label: string } & ({ icon: LucideIcon } | { plugin: PluginInfo }))[] = [
 		...builtIn,
 		{ id: "core-plugins", label: "Core plugins", icon: PlugIcon },
@@ -311,7 +318,7 @@ export function SettingsDialogBody({
 			)
 			.catch(() => applyLoaded(null));
 		return () => { alive = false; };
-	}, [writeOrder]);
+	}, [writeOrder, refresh]);
 
 	/** ONE writer for the whole dialog: PUT the whole section, keep the
 	 *  record mirror in sync, surface route errors inline (a 400 is a
@@ -588,6 +595,7 @@ export function SettingsDialogBody({
 								</SettingsSection>
 							)}
 							{active === "phone" && <PhoneAccessSection />}
+							{active === "this-phone" && <ThisPhoneSection />}
 						</div>
 					)}
 				</div>

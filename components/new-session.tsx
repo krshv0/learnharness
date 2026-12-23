@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
@@ -18,7 +18,8 @@ import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
-import { useAppHref } from "@/components/mobile/mobile-routes";
+import { useAppHref, useAppNavigate } from "@/components/mobile/mobile-routes";
+import { phoneDraft } from "@/components/mobile/offline/phone-runtime";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { ChatSettings, GraphSnapshot } from "@/src/core";
 
@@ -254,8 +255,7 @@ export function DraftShell({
 }
 
 export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
-	const router = useRouter();
-	const appHref = useAppHref();
+	const navigate = useAppNavigate();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
@@ -264,8 +264,14 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	const textRef = useRef("");
 	const applyText = (v: string) => {
 		textRef.current = v;
+		phoneDraft.write(`new.${mode}`, v);
 		setText(v);
 	};
+	// Phones: an unsent first message survives closing the app.
+	useEffect(() => {
+		const saved = phoneDraft.read(`new.${mode}`);
+		if (saved && !textRef.current) { textRef.current = saved; setText(saved); }
+	}, [mode]);
 	const [busy, setBusy] = useState(false);
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
@@ -338,7 +344,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal)
 			.then((target) => {
 				start.signal.throwIfAborted();
-				if (target) router.push(appHref(target));
+				if (target) { phoneDraft.write(`new.${mode}`, ""); navigate(target, true); }
 				else { startingRef.current = null; setBusy(false); }
 			})
 			.catch(() => {
@@ -346,7 +352,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode]);
+	}, [navigate, configured, zeroKeys, catalog, mode]);
 
 	return (
 		<>

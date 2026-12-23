@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { DumbbellIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { DumbbellIcon, EllipsisVerticalIcon, PlusIcon, SearchIcon } from "lucide-react";
 import type { ChatListItem } from "@/src/core";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { sessionMeta } from "@/components/sidebar";
 import { cn } from "@/lib/utils";
-import { MOBILE_ROOT } from "./mobile-routes";
+import { MOBILE_ROOT, openMobileScreen } from "./mobile-routes";
+import { phoneData, usePhoneStatus } from "./offline/phone-runtime";
+import { SyncStatus } from "./offline/sync-status";
+import { HeldDeletions, SessionActions } from "./session-actions";
 import { MobileScreen, useOpenDesktopSite } from "./mobile-shell";
 import { usePullToRefresh } from "./pull-to-refresh";
 import { openSessionWithTransition } from "./view-transition";
@@ -34,7 +35,9 @@ export function MobileSessions() {
 	const [query, setQuery] = useState("");
 	const inFlight = useRef(false);
 	const openDesktop = useOpenDesktopSite();
-	const router = useRouter();
+	const status = usePhoneStatus();
+	const [acting, setActing] = useState<ChatListItem | null>(null);
+	const closeActions = useCallback(() => setActing(null), []);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
 	const refresh = useCallback(async () => {
@@ -69,12 +72,13 @@ export function MobileSessions() {
 	}, [refresh]);
 
 	const shown = useMemo(() => (chats ? visibleSessions(chats, kind, query) : null), [chats, kind, query]);
-	const pull = usePullToRefresh(bodyRef, async () => { inFlight.current = false; await refresh(); haptic("success"); });
+	const pull = usePullToRefresh(bodyRef, async () => { inFlight.current = false; await phoneData()?.sync(); await refresh(); haptic("success"); });
 	const kinds = ["teach", "practice", "all"] as const;
 
 	return (
 		<MobileScreen
 			title="Sessions"
+			status={<SyncStatus />}
 			bodyRef={bodyRef}
 			actions={(
 				<button type="button" onClick={() => openDesktop("/")} className="rounded-md px-2 py-1 font-ui text-xs text-muted-foreground active:bg-accent">
@@ -89,12 +93,12 @@ export function MobileSessions() {
 			<span className="sr-only" role="status">{pull.phase === "refreshing" ? "Refreshing sessions" : ""}</span>
 			<div className="flex flex-col gap-3 px-4 pt-4">
 				<div className="grid grid-cols-2 gap-2">
-					<Link href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+					<a href={`${MOBILE_ROOT}/chat/new`} data-testid="mobile-new-teaching" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
 						<PlusIcon className="size-4" aria-hidden="true" /> Teaching
-					</Link>
-					<Link href={`${MOBILE_ROOT}/chat/new?mode=practice`} data-testid="mobile-new-practice" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
+					</a>
+					<a href={`${MOBILE_ROOT}/chat/new?mode=practice`} data-testid="mobile-new-practice" className="lh-press flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card font-ui text-sm uppercase tracking-wide active:bg-accent">
 						<DumbbellIcon className="size-4" aria-hidden="true" /> Practice
-					</Link>
+					</a>
 				</div>
 				<label className="flex h-11 items-center gap-2 rounded-xl border border-border bg-card px-3">
 					<SearchIcon className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -124,6 +128,7 @@ export function MobileSessions() {
 				</div>
 			</div>
 			{failed && <p role="alert" className="mx-4 mt-3 rounded-lg border border-destructive/50 px-3 py-2 text-sm text-destructive">Can&apos;t reach the LearnHarness server. Check that your computer is awake and Tailscale is connected.</p>}
+			<HeldDeletions pending={status.pending} onResolve={(chatId, remove) => void phoneData()?.resolveHeld(chatId, remove)} />
 			<ul className="mt-2 pb-4" data-testid="mobile-session-list">
 				{shown === null && Array.from({ length: 6 }, (_, index) => (
 					<li key={index} aria-hidden="true" className="flex min-h-16 flex-col justify-center gap-2 border-b border-border/60 px-4 py-3">
@@ -134,17 +139,18 @@ export function MobileSessions() {
 				{shown === null && <li className="sr-only">Loading sessions…</li>}
 				{shown?.length === 0 && !failed && <li className="px-4 py-3 font-ui text-xs text-muted-foreground">{query || kind !== "all" ? "No matching sessions." : "No sessions yet."}</li>}
 				{shown?.map((chat, index) => (
-					<li key={chat.id} className="lh-list-enter" style={{ animationDelay: `${Math.min(index, 12) * 24}ms` }}>
-						<Link
+					<li key={chat.id} className="lh-list-enter flex border-b border-border/60" style={{ animationDelay: `${Math.min(index, 12) * 24}ms` }}>
+						<a
+							data-phone-link=""
 							href={`${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`}
 							onClick={(event) => {
 								if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 								event.preventDefault();
 								const href = `${MOBILE_ROOT}/chat/${encodeURIComponent(chat.id)}`;
 								const title = event.currentTarget.querySelector<HTMLElement>("[data-session-row-title]");
-								openSessionWithTransition(title, chat.id, () => router.push(href));
+								openSessionWithTransition(title, chat.id, () => openMobileScreen(href));
 							}}
-							className="lh-press-soft flex min-h-16 items-center gap-3 border-b border-border/60 px-4 py-3 active:bg-accent"
+							className="lh-press-soft flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 pl-4 active:bg-accent"
 						>
 							<div className="min-w-0 flex-1">
 								<div
@@ -155,10 +161,15 @@ export function MobileSessions() {
 							</div>
 							{chat.busy && <BrailleSpinner className="shrink-0 text-muted-foreground" />}
 							{(chat.kind ?? "teach") === "practice" && <DumbbellIcon className="size-4 shrink-0 text-muted-foreground" aria-label="Practice" />}
-						</Link>
+						</a>
+						<button type="button" aria-label={`Actions for ${chat.title || "Untitled session"}`} onClick={() => { haptic("tick"); setActing(chat); }}
+							className="flex w-12 shrink-0 items-center justify-center text-muted-foreground active:bg-accent">
+							<EllipsisVerticalIcon className="size-4" aria-hidden="true" />
+						</button>
 					</li>
 				))}
 			</ul>
+			<SessionActions chat={acting} onClose={closeActions} />
 		</MobileScreen>
 	);
 }

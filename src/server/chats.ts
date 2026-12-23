@@ -46,6 +46,7 @@ const WIND_DOWN_POLL_MS = 50;
 export type ChatDeleteOutcome =
 	| { ok: false; status: 404; code: "not_found"; error: string }
 	| { ok: false; status: 409; code: "turn_in_flight" | "jobs_running"; error: string; jobIds: string[] }
+	| { ok: false; status: 409; code: "session_changed"; error: string; jobIds: string[] }
 	| { ok: false; status: 503; code: "extraction_winding_down"; error: string }
 	| {
 			ok: true;
@@ -105,10 +106,13 @@ export function runningWorkBlocker(chatId: string): Extract<ChatDeleteOutcome, {
 	return null;
 }
 
-export async function deleteChatSession(chatId: string, mode: ChatDeleteMode): Promise<ChatDeleteOutcome> {
-	if (!stores.chatStore.getChat(chatId)) {
+export async function deleteChatSession(chatId: string, mode: ChatDeleteMode, unchangedSince?: string): Promise<ChatDeleteOutcome> {
+	const saved = stores.chatStore.getChat(chatId);
+	if (!saved) {
 		return { ok: false, status: 404, code: "not_found", error: "No such session" };
 	}
+	const changed = { ok: false, status: 409, code: "session_changed", error: "This session has new messages. Nothing was deleted.", jobIds: [] } as const;
+	if (unchangedSince !== undefined && saved.updatedAt > unchangedSince) return { ...changed, jobIds: [] };
 	const blocker = runningWorkBlocker(chatId);
 	if (blocker) return blocker;
 	if (extractionStatuses().some((run) => run.chatId === chatId)) {
@@ -131,6 +135,7 @@ export async function deleteChatSession(chatId: string, mode: ChatDeleteMode): P
 	// Recheck immediately before the synchronous purge, with no await gap.
 	const lateBlocker = runningWorkBlocker(chatId);
 	if (lateBlocker) return lateBlocker;
+	if (unchangedSince !== undefined && (stores.chatStore.getChat(chatId)?.updatedAt ?? "") > unchangedSince) return { ...changed, jobIds: [] };
 
 	return finishChatDeletion(chatId, mode);
 }

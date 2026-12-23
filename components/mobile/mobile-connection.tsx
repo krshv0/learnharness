@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WifiOffIcon, CheckIcon } from "lucide-react";
-import { useNotifyHub } from "@/components/server-events";
+import { reopenEventsChannel, useNotifyHub } from "@/components/server-events";
 import { cn } from "@/lib/utils";
+import { phoneData } from "./offline/phone-runtime";
 
 /** A cheap, uncached request the server always answers (no API gate). */
 const PROBE_URL = "/manifest.webmanifest";
@@ -28,8 +29,8 @@ export async function serverReachable(fetchImpl: typeof fetch = fetch): Promise<
 	}
 }
 
-/** Phone routes: shows "Can't reach your computer" while the server is
- *  unreachable, retries on its own, and on reconnection or after the phone
+/** Phone routes: says so briefly when the computer goes out of reach (most
+ *  screens keep working from the phone's copy, so it doesn't stay in the way), retries on its own, and on reconnection or after the phone
  *  wakes asks every view to refetch its canonical state (the same resync
  *  the event stream fires when it reopens). */
 export function MobileConnectionBanner() {
@@ -46,9 +47,9 @@ export function MobileConnectionBanner() {
 		checking.current = true;
 		try {
 			const ok = await serverReachable();
-			if (!ok) { if (stateRef.current !== "offline") set("offline"); return; }
-			if (stateRef.current === "offline") { set("restored"); hub?.fireOpen(); return; }
-			if (resyncIfOk) hub?.fireOpen();
+			if (!ok) { phoneData()?.markOffline(); if (stateRef.current !== "offline") set("offline"); return; }
+			if (stateRef.current === "offline") { set("restored"); reopenEventsChannel(); hub?.fireOpen(); return; }
+			if (resyncIfOk) { reopenEventsChannel(); hub?.fireOpen(); }
 		} finally {
 			checking.current = false;
 		}
@@ -79,6 +80,15 @@ export function MobileConnectionBanner() {
 		return () => clearInterval(id);
 	}, [state, check]);
 
+	// Without a copy on the phone nothing works offline: keep saying so.
+	const [quiet, setQuiet] = useState(false);
+	useEffect(() => {
+		setQuiet(false);
+		if (state !== "offline" || !phoneData()) return;
+		const id = setTimeout(() => setQuiet(true), 3500);
+		return () => clearTimeout(id);
+	}, [state]);
+
 	useEffect(() => {
 		if (state !== "restored") return;
 		const id = setTimeout(() => set("online"), 1800);
@@ -93,17 +103,17 @@ export function MobileConnectionBanner() {
 			data-state={state}
 			className={cn(
 				"lh-connection-banner pointer-events-none fixed inset-x-0 top-0 z-[70] flex justify-center px-3 pt-[calc(env(safe-area-inset-top)+0.5rem)]",
-				state === "online" && "lh-connection-hidden",
+				(state === "online" || quiet) && "lh-connection-hidden",
 			)}
 		>
-			{state !== "online" && (
+			{state !== "online" && !quiet && (
 				<span className={cn(
 					"flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 font-ui text-xs text-foreground shadow-lg backdrop-blur",
 				)}>
 					{state === "offline"
 						? <WifiOffIcon className="size-3.5 text-warning" aria-hidden="true" />
 						: <CheckIcon className="size-3.5 text-emerald-500" aria-hidden="true" />}
-					{state === "offline" ? "Can't reach your computer — retrying…" : "Reconnected"}
+					{state === "offline" ? "Can't reach your computer" : "Reconnected"}
 				</span>
 			)}
 		</div>

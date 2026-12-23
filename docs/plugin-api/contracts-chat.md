@@ -153,6 +153,7 @@ Usage, images, plan state and side conversations are session-owned records.
 export interface ChatRecord {
     id: string;
     title: string;
+    titleChangedAt?: string;
     createdAt: string;
     updatedAt: string;
     messages: LhMessage[];
@@ -173,6 +174,7 @@ export interface ChatRecord {
 
 - [id](#chatrecord-id)
 - [title](#chatrecord-title)
+- [titleChangedAt](#chatrecord-titlechangedat)
 - [createdAt](#chatrecord-createdat)
 - [updatedAt](#chatrecord-updatedat)
 - [messages](#chatrecord-messages)
@@ -195,6 +197,15 @@ id: string;
 
 ```ts
 title: string;
+```
+
+### ChatRecord titleChangedAt
+
+When the title was last renamed. A rename made offline on a phone and
+sent later loses to a newer one. Absent until the first rename.
+
+```ts
+titleChangedAt?: string;
 ```
 
 ### ChatRecord createdAt

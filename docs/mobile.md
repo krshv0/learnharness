@@ -30,6 +30,25 @@ This build doesn't update itself. To update it, pull the new changes and run the
 
 ChatGPT, GitHub Copilot and Grok sign-ins are managed in the app; the phone uses the models you connected there.
 
+## What works without your computer
+
+The phone keeps its own copy of the app and your data. Screens open from that copy, and it is brought up to date in the background whenever the computer is reachable.
+
+| On the phone, no waiting | Needs the computer |
+|---|---|
+| Opening the app and switching screens | Replies, from any model |
+| Sessions, their side questions, search by title | Side questions and new practice problems |
+| The knowledge graph and lesson plans | Adding to the graph |
+| Settings, as last synced | Changing settings, keys, plugins and sign-ins |
+| Writing drafts, renaming and deleting sessions | Uploading files and dictation |
+
+- **Unsent messages** stay as drafts. They are never sent by themselves; tap send again once you're connected.
+- **Renames and deletions** wait on the phone and are sent when the computer is back. The latest rename wins. If a session you deleted has new messages on the computer, the phone asks before deleting it.
+- **Updates to the app** download in the background and apply the next time you open it.
+- **Settings → This phone** shows what is saved and removes it. Your sessions are stored on the phone and protected only by its screen lock, so remove them before handing the phone on.
+
+Model keys never leave the computer. The first visit has to be online, and opening each kind of content once (code, pictures) while connected makes sure it is saved too.
+
 ## Without the desktop app
 
 This way needs a checkout of this repository, with Node installed (see [Development](development.md#setup)).

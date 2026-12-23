@@ -102,8 +102,8 @@ import { revealCitationSource } from "@/components/citation-source";
 import { createSideQuestionActions, SideThreadBody, SideThreadPanel, SideThreadPopover } from "@/components/side-thread";
 import { useSideThread, type SideThreadOpenArgs } from "@/components/use-side-thread";
 import { useNativeFloatingSideThread } from "./native-floating-side-thread";
-import { useRouter } from "next/navigation";
-import { useAppHref } from "@/components/mobile/mobile-routes";
+import { useAppHref, useAppNavigate } from "@/components/mobile/mobile-routes";
+import { phoneDraft } from "@/components/mobile/offline/phone-runtime";
 import { PracticeDock } from "@/components/practice-dock";
 import { PluginProblemDockContent, type PluginProblemDockProps } from "./plugin-problem-dock";
 import { practiceProblemForCall } from "@/src/core";
@@ -730,11 +730,19 @@ export function Chat({
 	const composerEditRevision = useRef(0);
 	const applyText = useCallback((v: string) => {
 		textRef.current = v; composerEditRevision.current++;
+		phoneDraft.write(chatId, v);
 		refreshComposer();
-	}, [refreshComposer]);
+	}, [chatId, refreshComposer]);
 	const recordComposerText = useCallback((v: string) => {
 		textRef.current = v; composerEditRevision.current++;
-	}, []);
+		phoneDraft.write(chatId, v);
+	}, [chatId]);
+	// Phones: an unsent message survives closing the app. An opening message
+	// has its own hand-over and wins.
+	useEffect(() => {
+		const saved = phoneDraft.read(chatId);
+		if (saved && !textRef.current && !readOpeningPromptEntry(chatId)) applyText(saved);
+	}, [chatId, applyText]);
 	// Saved slot completeness is live, but the session's selected route
 	// comes from its own ordinary model control, never today's Strong pin.
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
@@ -1229,7 +1237,7 @@ export function Chat({
 	const selectionActions = useMemo(() => selectionActionsFor([citeAction, ...sideActions], pluginSnapshot.plugins, pluginManager, {
 		sessionId: chatId, kind: kind === "practice" ? "practice" : "teaching", surfaceTarget,
 	}), [citeAction, sideActions, pluginSnapshot.plugins, pluginManager, chatId, kind, surfaceTarget]);
-	const router = useRouter();
+	const navigateApp = useAppNavigate();
 	const transcriptElementRef = useRef<HTMLElement | null>(null);
 	transcriptElementRef.current = transcriptElement;
 	const citationActions = useMemo<CitationActions>(() => ({
@@ -1241,10 +1249,10 @@ export function Chat({
 				scroll: context ? { scrollRef: context.scrollRef, stopScroll: context.stopScroll } : null,
 				citation,
 				currentChatId: chatId,
-				navigate: (href) => router.push(appHref(href)),
+				navigate: (href) => navigateApp(href),
 			});
 		},
-	}), [chatId, router, appHref]);
+	}), [chatId, navigateApp]);
 	useEffect(() => {
 		if (dictation.active) {
 			dictationWasActiveRef.current = true;
