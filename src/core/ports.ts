@@ -89,8 +89,10 @@ export interface ChatStore {
 	saveSettings(id: string, settings: ChatSettings): void;
 	/** Rename a session (the header's click-to-edit title, 2026-09-17).
 	 * Like saveSettings: a rename is NOT conversation activity — updatedAt
-	 * stays put, so sidebar order never churns on a rename. */
-	renameChat(id: string, title: string): ChatRecord;
+	 * stays put, so sidebar order never churns on a rename.
+	 * `at` (ISO) is when the learner renamed it, for a rename sent later: an
+	 * older rename than the saved one changes nothing. */
+	renameChat(id: string, title: string, at?: string): ChatRecord;
 	/** Delete the session record entirely (session-deletion wave 6, owner
 	 *  2026-09-22). False when the id is unknown. The graph-ledger purge and
 	 *  job cleanup are the caller's choreography (core/graph-deletion.ts +

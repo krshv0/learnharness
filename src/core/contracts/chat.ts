@@ -24,6 +24,9 @@ export type ChatKind = "teach" | "practice";
 export interface ChatRecord {
 	id: string;
 	title: string;
+	/** When the title was last renamed. A rename made offline on a phone and
+	 * sent later loses to a newer one. Absent until the first rename. */
+	titleChangedAt?: string;
 	createdAt: string;
 	updatedAt: string;
 	messages: LhMessage[];

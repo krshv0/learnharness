@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext } from "react";
+import { useRouter } from "next/navigation";
 
 /**
  * The phone route family (/m). Mobile pages are served by the same server
@@ -46,4 +47,23 @@ export function useIsMobileRoute(): boolean {
 export function useAppHref(): (href: string) => string {
 	const mobile = useContext(MobileRouteContext);
 	return useCallback((href: string) => (mobile ? toMobileHref(href) : href), [mobile]);
+}
+
+/** Phone screens all live in one page (app/m/[[...screen]]), so changing
+ *  screens only changes the address: nothing is requested. */
+export function openMobileScreen(href: string, replace = false): void {
+	if (replace) window.history.replaceState(null, "", href);
+	else window.history.pushState(null, "", href);
+}
+
+/** router.push, staying on the phone when the target is a phone screen.
+ *  `replacePhoneScreen`: the phone's back button skips the current screen. */
+export function useAppNavigate(): (href: string, replacePhoneScreen?: boolean) => void {
+	const mobile = useContext(MobileRouteContext);
+	const router = useRouter();
+	return useCallback((href: string, replacePhoneScreen = false) => {
+		const target = mobile ? toMobileHref(href) : href;
+		if (mobile && isMobilePath(target.split(/[?#]/)[0])) openMobileScreen(target, replacePhoneScreen);
+		else router.push(target);
+	}, [mobile, router]);
 }

@@ -62,12 +62,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
 	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
-	const body = (await req.json().catch(() => null)) as { title?: unknown } | null;
+	const body = (await req.json().catch(() => null)) as { title?: unknown; at?: unknown } | null;
 	if (typeof body?.title !== "string" || body.title.trim() === "") {
 		return Response.json({ error: "title must be a non-empty string" }, { status: 400 });
 	}
 	const title = body.title.trim();
-	const record = stores.chatStore.renameChat(id, title);
+	// `at`: when a phone made the rename offline. The later rename wins.
+	const at = typeof body.at === "string" && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at).toISOString() : undefined;
+	const record = stores.chatStore.renameChat(id, title, at);
 	return Response.json({ title: record.title });
 }
 
@@ -93,7 +95,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
  */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	const mode = new URL(req.url).searchParams.get("mode");
+	const query = new URL(req.url).searchParams;
+	const mode = query.get("mode");
+	// A phone deleting something it last saw a while ago: refuse if the
+	// session has moved on since (409 session_changed), so it can ask first.
+	const unchangedSince = query.get("unchangedSince") ?? undefined;
 	if (mode !== "preserve-graph" && mode !== "delete-nodes") {
 		return Response.json(
 			{
@@ -103,7 +109,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 			{ status: 400 },
 		);
 	}
-	const outcome = await deleteChatSession(id, mode as ChatDeleteMode);
+	const outcome = await deleteChatSession(id, mode as ChatDeleteMode, unchangedSince);
 	if (!outcome.ok) {
 		return Response.json(
 			{

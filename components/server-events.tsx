@@ -35,16 +35,32 @@ export interface NotifySource {
 	onEvent(name: string, cb: (data: string) => void): void;
 }
 
+const REOPEN_MS = 5000;
+let reopen: (() => void) | undefined;
+/** Replace a connection that may be dead without saying so: after a phone
+ *  slept or changed networks, it can look open and never deliver again. */
+export function reopenEventsChannel(): void { reopen?.(); }
+
 export function openEventsChannel(): NotifySource {
-	const es = new EventSource("/api/events");
+	let es: EventSource, timer: ReturnType<typeof setTimeout> | undefined, closed = false;
+	let opened = () => {};
+	const events: [string, (data: string) => void][] = [];
+	const listen = (name: string, cb: (data: string) => void) => es.addEventListener(name, (ev) => cb((ev as MessageEvent).data));
+	const open = () => {
+		es = new EventSource("/api/events");
+		es.onopen = () => opened();
+		// EventSource gives up for good on an HTTP error, which is what a
+		// phone gets while the desktop app is closed. Its own reconnects
+		// (dropped connections) never reach CLOSED and are left alone.
+		es.onerror = () => { if (!closed && es.readyState === EventSource.CLOSED) { clearTimeout(timer); timer = setTimeout(open, REOPEN_MS); } };
+		for (const [name, cb] of events) listen(name, cb);
+	};
+	open();
+	const again = reopen = () => { clearTimeout(timer); es.close(); open(); };
 	return {
-		close: () => es.close(),
-		onOpen: (cb) => {
-			es.onopen = () => cb();
-		},
-		onEvent: (name, cb) => {
-			es.addEventListener(name, (ev) => cb((ev as MessageEvent).data));
-		},
+		close: () => { closed = true; if (reopen === again) reopen = undefined; clearTimeout(timer); es.close(); },
+		onOpen: (cb) => { opened = cb; },
+		onEvent: (name, cb) => { events.push([name, cb]); listen(name, cb); },
 	};
 }
 

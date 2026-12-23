@@ -334,10 +334,15 @@ function saveSettings(id: string, settings: ChatSettings): void {
  * so sidebar order never churns. Same fallback as createChat — the empty
  * string becomes "Untitled session" (the API gate rejects it first; this
  * is the honest floor for any other caller). */
-function renameChat(id: string, title: string): ChatRecord {
+function renameChat(id: string, title: string, at?: string): ChatRecord {
 	const record = getStoredChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
+	// A sender's clock may run ahead; never let it lock out later renames.
+	const now = new Date().toISOString();
+	const changedAt = at !== undefined && at < now ? at : now;
+	if (record.titleChangedAt !== undefined && record.titleChangedAt > changedAt) return publicChat(record);
 	record.title = title.trim() || "Untitled session";
+	record.titleChangedAt = changedAt;
 	writeChat(record);
 	emit("chats-changed", {});
 	return publicChat(record);
