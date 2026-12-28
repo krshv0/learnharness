@@ -47,7 +47,8 @@ export LH_AUTH_FILE="${LH_AUTH_FILE:-$APP_DIR/auth.json}"
 if [ ! -d "$LH_DATA_DIR" ]; then
 	echo "warning: no desktop learning data at $LH_DATA_DIR; a new, empty profile will be created there." >&2
 fi
-if pgrep -x LearnHarness >/dev/null 2>&1 || pgrep -f "LearnHarness.app/Contents/MacOS" >/dev/null 2>&1; then
+# The app's process is "LearnHarness" on macOS and "learnharness" on Linux.
+if pgrep -ix learnharness >/dev/null 2>&1 || pgrep -f "LearnHarness.app/Contents/MacOS" >/dev/null 2>&1; then
 	die "the LearnHarness desktop app is running. If it has Settings > Phone access, use that instead of this script; otherwise quit the app first: two servers must not write the same learning data."
 fi
 
@@ -67,8 +68,10 @@ if [ "$MODE" = https ]; then
 	# The API accepts this host name only when it is listed explicitly.
 	export LH_ALLOWED_HOSTS="${LH_ALLOWED_HOSTS:+$LH_ALLOWED_HOSTS,}$DNS_NAME"
 	echo "Sharing port $PORT with tailscale serve… (the first time, Tailscale may print a link to enable Serve: open it and approve)"
+	OPERATOR_HINT=""
+	[ "$(uname -s)" != Linux ] || OPERATOR_HINT=" If access was denied, run this once: sudo tailscale set --operator=\$USER"
 	tailscale serve --bg "$PORT" \
-		|| die "tailscale serve failed. Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with --http."
+		|| die "tailscale serve failed.$OPERATOR_HINT Enable HTTPS Certificates in the Tailscale admin console (DNS page), or run with --http."
 	# tailscale serve → a loopback proxy that restates https (scripts/https-forwarding-proxy.mjs) → Next.
 	NEXT_PORT=$((PORT + 1))
 	LH_PUBLIC_HOST="$DNS_NAME" LH_PROXY_PORT="$PORT" LH_NEXT_PORT="$NEXT_PORT" node scripts/https-forwarding-proxy.mjs &

@@ -19,6 +19,7 @@ export function syncLabel(status: PhoneStatus, now = Date.now()): string {
 		case "synced": return waiting ? `${waiting} change${waiting === 1 ? "" : "s"} waiting` : "Synced";
 		case "syncing": return "Syncing…";
 		case "offline": return `Computer offline${status.lastSyncedAt ? ` · synced ${time(status.lastSyncedAt, now)}` : ""}${tail}`;
+		case "unpaired": return `Not connected to your computer${tail}`;
 		case "unknown": return "";
 	}
 }
@@ -34,6 +35,7 @@ const never = () => () => {};
 export function SyncStatus() {
 	const status = usePhoneStatus();
 	const ready = useSyncExternalStore(never, () => true, () => false);
+	if (status.state === "unpaired") return <a href="/phone-pair" data-testid="phone-pair-link" className="flex min-h-11 min-w-0 items-center truncate font-ui text-xs text-foreground underline underline-offset-4">Connect this phone</a>;
 	const label = ready ? shortSyncLabel(status) : "";
 	return <span role="status" data-testid="phone-sync-status" data-state={status.state} className="flex min-w-0 items-center gap-1.5 truncate font-ui text-[11px] text-muted-foreground">
 		{label && <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", status.state === "offline" ? "bg-warning" : status.state === "syncing" ? "animate-pulse bg-muted-foreground" : "bg-success")} />}

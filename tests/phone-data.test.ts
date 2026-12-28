@@ -9,7 +9,7 @@ type Chat = { id: string; title: string; updatedAt: string; titleAt?: string; bu
 /** A computer with the server's rename and delete rules. */
 function computer() {
 	const c = {
-		up: true, closed: false, now: Date.parse("2026-12-23T10:00:00.000Z"), log: [] as string[], changed: [] as string[],
+		up: true, closed: false, unpaired: false, now: Date.parse("2026-12-23T10:00:00.000Z"), log: [] as string[], changed: [] as string[],
 		chats: new Map<string, Chat>(), graph: { nodes: ["a"], positions: { a: [0, 0] } } as Record<string, unknown>, settings: { theme: "dark" } as Record<string, unknown>,
 	};
 	const add = (id: string, updatedAt = "2026-12-20T00:00:00.000Z") => c.chats.set(id, { id, title: `Title ${id}`, updatedAt, messages: [id] });
@@ -19,6 +19,7 @@ function computer() {
 		const url = new URL(String(input), "https://mac"), method = init?.method ?? "GET";
 		if (!c.up) throw new TypeError("Failed to fetch");
 		if (c.closed) return new Response("bad gateway", { status: 502 });
+		if (c.unpaired && url.pathname !== "/manifest.webmanifest") return reply({ code: "phone_not_paired" }, 401);
 		if (url.pathname !== "/manifest.webmanifest") c.log.push(`${method} ${url.pathname}`);
 		if (url.pathname === "/api/chats") return reply({ chats: [...c.chats.values()].map(({ messages: _messages, ...chat }) => ({ busy: false, compacting: false, ...chat })) });
 		const id = /^\/api\/chats\/(\w+)$/.exec(url.pathname)?.[1];
@@ -182,4 +183,17 @@ test("phone addresses map to screens", () => {
 	assert.deepEqual(["/m", "/m/graph", "/m/settings", "/m/chat/new", "/m/chat", "/m/x", "/m/chat/a/b"].map((path) => screenForPath(path).name),
 		["sessions", "graph", "settings", "new", "missing", "missing", "missing"]);
 	assert.deepEqual(screenForPath("/m/chat/chat_1-a"), { name: "chat", id: "chat_1-a" });
+});
+
+test("a phone the computer doesn't know keeps its copy, and catches up once connected", async () => {
+	const c = computer(); const phone = c.start(); await phone.sync();
+	c.unpaired = true; await phone.sync();
+	assert.equal(phone.status().state, "unpaired");
+	assert.deepEqual((await list(phone)).map((chat) => chat.id), ["one", "two"]);
+	assert.equal((await phone.handle("/api/chats/one", { method: "PUT", body: JSON.stringify({ title: "Renamed" }) })!).status, 200);
+	assert.equal(phone.status().pending.length, 1);
+	await assert.rejects(phone.handle("/api/chat", { method: "POST" })!, /isn’t connected to your computer/);
+	c.unpaired = false; await phone.sync();
+	assert.equal(phone.status().state, "synced");
+	assert.equal(c.chats.get("one")!.title, "Renamed");
 });

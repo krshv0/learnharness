@@ -14,7 +14,7 @@ There are two ways to connect. With the desktop app, the phone and the app use t
 
 ## With the desktop app
 
-1. On an Apple silicon Mac with Node 24 or newer, run this from the repository root:
+1. Install a build that has phone access. **On Linux**, follow [Linux desktop app](#linux-desktop-app), then continue with step 2. **On an Apple silicon Mac** with Node 24 or newer, run this from the repository root:
 
    ```sh
    scripts/install-mac-app.sh
@@ -22,13 +22,35 @@ There are two ways to connect. With the desktop app, the phone and the app use t
 
    It builds the app and installs it over `/Applications/LearnHarness.app`, with the same learning data. If the official app was installed, it is first saved as `~/LearnHarness-official-app.zip`. macOS may ask for microphone permission again, because this build is signed only for your Mac.
 2. In the app, open **Settings → Phone access** and turn it on. The first time, Tailscale may ask you to approve sharing in the browser.
-3. Scan the QR code with the phone.
+3. Choose **Connect a phone** and scan the QR code with the phone. You can also open the address shown there on the phone and type the code. A code connects one phone and works for 10 minutes.
 
-The switch stays on between launches. The phone works whenever the app is running, even with its window closed, and disconnects when you quit the app (⌘Q). While the switch is on and the computer is plugged in, the app keeps it from going to sleep by itself; the screen can still turn off, and closing a laptop's lid still puts it to sleep.
+You connect each phone once. A phone that has been disconnected shows **Connect this phone** on the Sessions screen, and its saved sessions stay readable. **Disconnect all** in the same settings makes every phone connect again, for example after losing one.
 
-This build doesn't update itself. To update it, pull the new changes and run the script again. It won't install a version older than the one you have, because an older app may not read newer learning data.
+The switch stays on between launches. The phone works while the app is running and disconnects when you quit it. On a Mac, the app keeps running with its window closed, until you quit it (⌘Q). On Linux and Windows, closing the last window quits the app, so leave it open or minimized. While the switch is on and the computer is plugged in, the app keeps it from going to sleep by itself; the screen can still turn off, and closing a laptop's lid still puts it to sleep.
+
+The Mac build doesn't update itself. To update it, pull the new changes and run the script again. It won't install a version older than the one you have, because an older app may not read newer learning data.
 
 ChatGPT, GitHub Copilot and Grok sign-ins are managed in the app; the phone uses the models you connected there.
+
+### Linux desktop app
+
+Linux builds are for x64 computers and must be made on Linux, with Node 26 and the [development setup](development.md#setup). From the repository root:
+
+```sh
+npm ci
+npm run plugins:setup
+npm run build
+node scripts/build-server.mjs
+npx electron-builder --linux --x64 --publish never -c.extraMetadata.lhPersonalBuild=true
+```
+
+Quit LearnHarness if it is running, then open the new AppImage from `dist/`, or install the `.deb`. It uses the same learning data as the official app. The last option turns off in-app updates, because the official release has no phone access. To update, pull the new changes and build again.
+
+Tailscale on Linux lets only an administrator share from the computer until you allow your own account, once:
+
+```sh
+sudo tailscale set --operator=$USER
+```
 
 ## What works without your computer
 
@@ -55,7 +77,7 @@ Model keys never leave the computer. The first visit has to be online, and openi
 This way needs a checkout of this repository, with Node installed (see [Development](development.md#setup)).
 
 1. **Quit the LearnHarness desktop app.** Only one server may own a data profile at a time; the scripts refuse to start while the app is running.
-2. Run the script from the repository root:
+2. On Linux, allow your account to share through Tailscale, once: `sudo tailscale set --operator=$USER`. Then run the script from the repository root:
 
    ```sh
    scripts/serve-tailscale.sh             # macOS / Linux
@@ -83,6 +105,8 @@ If you can't enable HTTPS certificates, start with `--http` (`-Http` on Windows)
 ## Security
 
 **With the desktop app**, requests are accepted only when Tailscale says they come from the account the computer itself is signed in to. Other people on your tailnet, tagged devices and Tailscale Funnel are refused, and the app's private server key never leaves the computer. Turning the switch off stops sharing.
+
+The phone must also be connected with a one-time code from the app. Tailscale's word alone isn't enough, because another program or user account on the computer could imitate it. The phone keeps a random key in a cookie and the computer keeps only its hash. Two limits remain: programs running under your own user account can already read your learning data, and while the app is closed, another user of the same computer could take over the port it uses and receive what your phone sends. If you share the computer with people you don't trust, turn the switch off before you quit the app.
 
 **With the script**, the server has **no login**. Anyone who can reach the port can read every session and setting, change saved keys and start model turns. The scripts bind only to the computer's Tailscale address (or, in HTTPS mode, to the computer itself, behind `tailscale serve`), so only devices on your tailnet can reach it. Keep your tailnet to your own devices, and do not start the server with `-H 0.0.0.0` on untrusted networks.
 

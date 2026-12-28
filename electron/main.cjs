@@ -837,6 +837,9 @@ async function main() {
 		if (!phoneAccess || !trustedAppWindows.has(BrowserWindow.fromWebContents(event.sender)) || !trustedSender(event, new URL(url).origin, BrowserWindow)) throw new Error("Untrusted desktop request.");
 		if (op === "set") return phoneAccess.setEnabled(enabled);
 		if (op === "retry") return phoneAccess.retry();
+		if (op === "pair") return phoneAccess.pair();
+		if (op === "cancel-pair") return phoneAccess.cancelPair();
+		if (op === "unpair") return phoneAccess.unpair();
 		if (op === "approve") { const link = phoneAccess.approvalURL(); if (link) await shell.openExternal(link); }
 		if (op === "install") await shell.openExternal("https://tailscale.com/download");
 		return phoneAccess.status();
