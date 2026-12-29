@@ -13,15 +13,20 @@
  *   - it must come from the Tailscale account this computer is signed in to.
  *     `tailscale serve` sets Tailscale-User-Login itself and strips copies
  *     sent by clients; Funnel (public) and tagged devices carry none;
+ *   - it must carry a paired phone's token (phone-pairing.cjs): any program
+ *     on this computer, another user's included, can call the port and make
+ *     up the headers above;
  *   - writes must be same-origin.
  * The secret is added on the last hop only and never leaves this computer.
  * Like the desktop secret, this is not a boundary against other programs
- * already running as the same OS user.
+ * already running as the same OS user. While the app is closed, another user
+ * of this computer could also take the port and receive what the phone sends.
  */
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { PAIR_PAGE, PAIR_PAGE_HEADERS, PAIR_PATH, createPairing, tokenCookie, tokenIn, withoutToken } = require("./phone-pairing.cjs");
 
 const DESKTOP_HEADER = "x-learnharness-desktop";
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -29,6 +34,10 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const GATE_PORT = 47321;
 /** scripts/serve-tailscale.*'s port: the app may take that mapping over. */
 const SCRIPT_PORT = 3000;
+/** Exact addresses an unpaired phone may read: nothing personal. The app also
+ * checks the first one to tell "not paired" from "out of reach". */
+const OPEN = new Set(["/manifest.webmanifest", "/pwa/icon-192.png", "/pwa/icon-512.png"]);
+const MAX_PAIR_BODY = 256;
 const COMMAND_TIMEOUT_MS = 20_000;
 const CHECK_EVERY_MS = 60_000;
 
@@ -53,24 +62,58 @@ function upstreamHeaders(headers, { port, secret }) {
 		if (name === DESKTOP_HEADER || name === "forwarded" || name.startsWith("x-forwarded-") || name.startsWith("tailscale-")) continue;
 		next[name] = value;
 	}
+	if (next.cookie !== undefined && !(next.cookie = withoutToken(next.cookie))) delete next.cookie;
 	next.host = `127.0.0.1:${port}`;
 	if (next.origin !== undefined) next.origin = `http://127.0.0.1:${port}`;
 	next[DESKTOP_HEADER] = secret;
 	return next;
 }
 
-function createGate({ upstream, identity }) {
+function sendJSON(res, status, body, headers = {}) {
+	res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
+	res.end(JSON.stringify(body));
+}
+
+function pair(req, res, pairing) {
+	if (req.method === "GET") { req.resume(); res.writeHead(200, PAIR_PAGE_HEADERS); res.end(PAIR_PAGE); return; }
+	if (req.method !== "POST") { req.resume(); sendJSON(res, 405, { error: "Not allowed." }, { allow: "GET, POST" }); return; }
+	let body = "";
+	req.setEncoding("utf8");
+	req.on("error", () => res.destroy());
+	req.on("data", (chunk) => { if (body.length <= MAX_PAIR_BODY) body += chunk; });
+	req.on("end", () => {
+		let code, token;
+		try { code = body.length <= MAX_PAIR_BODY ? JSON.parse(body)?.code : undefined; } catch { /* not a code */ }
+		try { token = typeof code === "string" ? pairing.redeem(code) : undefined; }
+		catch { sendJSON(res, 500, { error: "This phone could not be saved." }); return; }
+		if (!token) sendJSON(res, 403, { error: "That code is wrong or has expired." });
+		else sendJSON(res, 200, { ok: true }, { "set-cookie": tokenCookie(token) });
+	});
+}
+
+function createGate({ upstream, identity, pairing }) {
 	const server = http.createServer((req, res) => {
 		const refusal = gateRefusal(req, identity());
 		if (refusal) {
 			req.resume();
-			res.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
-			res.end(JSON.stringify({ error: refusal }));
+			sendJSON(res, 403, { error: refusal });
+			return;
+		}
+		const address = String(req.url).split("?")[0];
+		if (address === PAIR_PATH) { pair(req, res, pairing); return; }
+		const paired = pairing.accepts(req.headers.cookie);
+		if (!paired && !(READ_METHODS.has(req.method) && OPEN.has(req.url))) {
+			req.resume();
+			if (req.method === "GET" && req.headers["sec-fetch-mode"] === "navigate") { res.writeHead(303, { location: PAIR_PATH, "cache-control": "no-store" }); res.end(); }
+			else sendJSON(res, 401, { error: "This phone isn't connected to LearnHarness yet.", code: "phone_not_paired" });
 			return;
 		}
 		const target = upstream();
 		const forward = http.request({ host: "127.0.0.1", port: target.port, method: req.method, path: req.url, headers: upstreamHeaders(req.headers, target) }, (up) => {
-			res.writeHead(up.statusCode ?? 502, up.headers);
+			const headers = { ...up.headers };
+			// Opening the app renews the phone's cookie before browsers drop it.
+			if (paired && address === "/m") headers["set-cookie"] = [...(headers["set-cookie"] ?? []), tokenCookie(tokenIn(req.headers.cookie))];
+			res.writeHead(up.statusCode ?? 502, headers);
 			up.on("error", () => res.destroy());
 			up.pipe(res);
 		});
@@ -119,6 +162,11 @@ function serveConflict(config, host, ownPort) {
 	return ours.includes(String(root.Proxy ?? "").replace(/\/$/, "")) ? null : "in-use";
 }
 
+/** Linux lets only root, or the operator root named, change what is served. Pure. */
+function serveFailure(output, platform) {
+	return platform === "linux" && /access denied|--operator/i.test(output) ? "permission" : "failed";
+}
+
 const ENABLE_URL = /https:\/\/login\.tailscale\.com\/[^\s"']+/;
 
 /** Runs one tailscale command. `onOutput` sees combined output as it grows. */
@@ -148,26 +196,33 @@ function runTailscale(file, args, { timeout = COMMAND_TIMEOUT_MS, onOutput, sign
 
 // ─── The controller ─────────────────────────────────────────────────────
 
-/** Whether the switch is on: device-local, next to the app's other files. */
+/** Whether the switch is on, and the paired phones' token hashes:
+ * device-local, next to the app's other files. */
 function preferenceStore(file) {
+	const load = () => {
+		let saved;
+		try { saved = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* first use */ }
+		return { enabled: saved?.enabled === true, phones: Array.isArray(saved?.phones) ? saved.phones.filter((value) => typeof value === "string") : [] };
+	};
+	const save = (change) => {
+		const temporary = `${file}.${process.pid}.tmp`;
+		fs.writeFileSync(temporary, JSON.stringify({ version: 1, ...load(), ...change }), { mode: 0o600 });
+		fs.renameSync(temporary, file);
+	};
 	return {
-		read() {
-			try { return JSON.parse(fs.readFileSync(file, "utf8"))?.enabled === true; } catch { return false; }
-		},
-		write(enabled) {
-			const temporary = `${file}.${process.pid}.tmp`;
-			fs.writeFileSync(temporary, JSON.stringify({ version: 1, enabled }), { mode: 0o600 });
-			fs.renameSync(temporary, file);
-		},
+		read: () => load().enabled,
+		write: (enabled) => save({ enabled }),
+		readPhones: () => load().phones,
+		writePhones: (phones) => save({ phones }),
 	};
 }
 
 /**
  * status: "off" | "starting" | "on" | "approve" | "problem"
  * problem: "not-installed" | "signed-out" | "stopped" | "no-name" | "tagged"
- *        | "in-use" | "funnel" | "port" | "failed"
+ *        | "in-use" | "funnel" | "port" | "permission" | "failed"
  */
-function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {}, locate = findTailscale, run = runTailscale, gatePort = GATE_PORT, checkEvery = CHECK_EVERY_MS }) {
+function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {}, locate = findTailscale, run = runTailscale, gatePort = GATE_PORT, checkEvery = CHECK_EVERY_MS, platform = process.platform }) {
 	let enabled = store.read();
 	let state = { status: "off", problem: null, url: null };
 	let approvalURL = null;
@@ -175,7 +230,9 @@ function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {
 	let gate = null, timer = null, attempt = null, closed = false;
 	const port = () => gate?.address()?.port ?? gatePort;
 
-	const snapshot = () => ({ enabled, ...state });
+	const pairing = createPairing({ load: store.readPhones, save: store.writePhones, onChange: () => onChange(snapshot()) });
+	/** `code` is shown only in the app's own window. */
+	const snapshot = () => ({ enabled, ...state, phones: pairing.phones(), code: pairing.code() });
 	const set = (status, extra = {}) => {
 		const next = { status, problem: null, url: null, ...extra };
 		if (next.status === state.status && next.problem === state.problem && next.url === state.url) return;
@@ -185,7 +242,7 @@ function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {
 	};
 
 	const openGate = () => gate ? Promise.resolve(true) : new Promise((resolve) => {
-		const server = createGate({ upstream, identity: () => identity });
+		const server = createGate({ upstream, identity: () => identity, pairing });
 		server.once("error", () => resolve(false));
 		server.listen(gatePort, "127.0.0.1", () => { gate = server; resolve(true); });
 	});
@@ -227,11 +284,11 @@ function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {
 				set("approve");
 			} });
 			if (!live()) return;
-			if (served.code !== 0) { log(`phone access: tailscale serve failed: ${served.output.trim().slice(-300)}`); return problem("failed"); }
+			if (served.code !== 0) { log(`phone access: tailscale serve failed: ${served.output.trim().slice(-300)}`); return problem(serveFailure(served.output, platform)); }
 		}
 		approvalURL = null;
 		identity = found;
-		set("on", { url: `https://${found.host}/m` });
+		set("on", { url: `https://${found.host}` });
 	}
 
 	/** One attempt at a time; a newer one replaces an attempt still waiting. */
@@ -286,6 +343,7 @@ function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {
 			clearInterval(timer);
 			attempt?.controller.abort(); attempt = null;
 			approvalURL = null;
+			pairing.cancel();
 			await unserve().catch(() => {});
 			if (!enabled) { closeGate(); set("off"); }
 			return snapshot();
@@ -294,10 +352,16 @@ function createPhoneAccess({ store, upstream, onChange = () => {}, log = () => {
 			if (enabled && state.status === "problem") { set("starting"); void check({ restart: true }); }
 			return snapshot();
 		},
+		/** Show a one-time code for a new phone. */
+		pair() { if (state.status === "on") pairing.begin(); return snapshot(); },
+		cancelPair() { pairing.cancel(); return snapshot(); },
+		/** Disconnect every phone, those with an open connection included. */
+		unpair() { pairing.clear(); gate?.closeAllConnections?.(); return snapshot(); },
 		/** App quit: stop answering. The Tailscale mapping stays for the next
 		 * launch; with nothing listening the phone just can't connect. */
 		close() {
 			closed = true;
+			pairing.cancel();
 			clearInterval(timer);
 			attempt?.controller.abort(); attempt = null;
 			closeGate();
@@ -319,4 +383,4 @@ function createKeepAwake({ blocker, power }) {
 	return { set(next) { wanted = next; apply(); }, active: () => id !== null };
 }
 
-module.exports = { DESKTOP_HEADER, GATE_PORT, createGate, createKeepAwake, createPhoneAccess, findTailscale, gateRefusal, preferenceStore, readIdentity, serveConflict, upstreamHeaders };
+module.exports = { DESKTOP_HEADER, GATE_PORT, createGate, createKeepAwake, createPhoneAccess, findTailscale, gateRefusal, preferenceStore, readIdentity, serveConflict, serveFailure, upstreamHeaders };

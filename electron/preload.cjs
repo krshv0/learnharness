@@ -32,7 +32,7 @@
  *   repaints the native window background / control overlay to match.
  *
  *   window.lh.phoneAccess — the Settings switch for phone access
- *   (phone-access.cjs): status, on/off, retry and two fixed links. It
+ *   (phone-access.cjs): status, on/off, retry, pairing and two fixed links. It
  *   never carries the desktop secret.
  *
  * Channel names are mirrored in Electron main handlers — keep them in sync.
@@ -104,6 +104,9 @@ contextBridge.exposeInMainWorld("lh", {
 			status: () => ipcRenderer.invoke("lh:phone-access", "status"),
 			setEnabled: (enabled) => ipcRenderer.invoke("lh:phone-access", "set", enabled),
 			retry: () => ipcRenderer.invoke("lh:phone-access", "retry"),
+			pair: () => ipcRenderer.invoke("lh:phone-access", "pair"),
+			cancelPair: () => ipcRenderer.invoke("lh:phone-access", "cancel-pair"),
+			unpair: () => ipcRenderer.invoke("lh:phone-access", "unpair"),
 			openApproval: () => ipcRenderer.invoke("lh:phone-access", "approve"),
 			openInstall: () => ipcRenderer.invoke("lh:phone-access", "install"),
 			onChange: (cb) => {

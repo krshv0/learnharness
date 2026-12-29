@@ -38,7 +38,11 @@ export class ComputerUnreachableError extends Error {
 	constructor(message = UNREACHABLE) { super(message); this.name = "ComputerUnreachableError"; }
 }
 
-export type SyncState = "unknown" | "syncing" | "synced" | "offline";
+/** The gate's answer to a phone it doesn't know (electron/phone-access.cjs). */
+const NOT_PAIRED = "This phone isn’t connected to your computer, so this wasn’t sent.";
+
+/** "unpaired": in reach, but the computer wants this phone to connect again. */
+export type SyncState = "unknown" | "syncing" | "synced" | "offline" | "unpaired";
 export interface PhoneStatus {
 	state: SyncState;
 	lastSyncedAt: number | null;
@@ -62,6 +66,7 @@ export interface PhoneDataOptions {
 const json = (body: unknown, status = 200) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 /** `tailscale serve` and the app's gate answer these when the app is closed. */
 const unreachable = (response: Response) => response.status === 502 || response.status === 504;
+const notPaired = async (response: Response) => (await response.clone().json().catch(() => null) as { code?: unknown } | null)?.code === "phone_not_paired";
 const aborted = (init?: RequestInit) => init?.signal?.aborted === true;
 
 /** A saved graph differs only if something other than node positions does:
@@ -125,6 +130,11 @@ export class PhoneData {
 		}
 		if (unreachable(response)) { this.markOffline(); throw new ComputerUnreachableError(); }
 		this.heard();
+		// Treated as out of reach, so saved copies stay readable and changes wait.
+		if (response.status === 401 && await notPaired(response)) {
+			if (this.statusValue.state !== "unpaired") this.publish({ state: "unpaired" });
+			throw new ComputerUnreachableError(NOT_PAIRED);
+		}
 		return response;
 	}
 	/** Heard from it lately, or it answers now. Without this a request to a
@@ -211,7 +221,7 @@ export class PhoneData {
 		const pending = await this.store.pending().catch(() => []);
 		const parsed = JSON.parse(body) as { chats: ChatListItem[] };
 		// "Busy" is live state: an old copy can't vouch for it.
-		const chats = this.statusValue.state === "offline" ? parsed.chats.map((chat) => ({ ...chat, busy: false, compacting: false })) : parsed.chats;
+		const chats = this.statusValue.state === "offline" || this.statusValue.state === "unpaired" ? parsed.chats.map((chat) => ({ ...chat, busy: false, compacting: false })) : parsed.chats;
 		return JSON.stringify({ ...parsed, chats: withPending(chats, pending) });
 	}
 
@@ -363,7 +373,7 @@ export class PhoneData {
 		await this.refreshPending();
 		if (!this.statusValue.savedChats) this.publish({ savedChats: (await this.store.chatStamps().catch(() => new Map())).size });
 		if (!await this.reachable()) { this.markOffline(); return; }
-		if (this.statusValue.state !== "synced") this.publish({ state: "syncing" });
+		if (this.statusValue.state !== "synced" && this.statusValue.state !== "unpaired") this.publish({ state: "syncing" });
 		try {
 			await this.sendPending();
 			const response = await this.ask(LIST, { cache: "no-store" });

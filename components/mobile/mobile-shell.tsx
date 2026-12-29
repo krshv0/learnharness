@@ -196,7 +196,7 @@ export function MobileTabBar({ active }: { active: MobileTab }) {
 					onPointerDown={() => select(label)}
 					onClick={() => select(label)}
 					className={cn(
-						"lh-tab flex min-h-14 flex-1 flex-col items-center justify-center gap-1 font-ui text-[11px] uppercase tracking-wide transition-colors duration-200",
+						"lh-tab flex flex-1 flex-col items-center justify-center gap-1.5 font-ui text-[11px] leading-none uppercase tracking-wide transition-colors duration-200",
 						shown === label ? "text-foreground" : "text-muted-foreground",
 					)}
 				>

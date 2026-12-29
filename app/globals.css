@@ -1433,6 +1433,10 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-mobile {
 	-webkit-tap-highlight-color: transparent;
 }
+.lh-mobile {
+	--lh-tabbar-height: 4.25rem;
+	--lh-tabbar-inset: 0.5rem;
+}
 .lh-mobile-tabbar {
 	padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1798,7 +1802,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	transition: transform 220ms var(--lh-ease-out);
 }
 .lh-mobile .lh-tab[data-selected] .lh-tab-icon {
-	transform: translateY(-1px) scale(1.08);
+	transform: scale(1.08);
 }
 .lh-mobile :is([data-testid="dictation-toggle"], [data-testid="stats-model"], [data-testid="stats-thinking"], [data-testid="attach-files"], [data-testid="plan-chip"], [data-testid="mobile-back"]) {
 	transition: transform 140ms var(--lh-ease-out), background-color 200ms, color 200ms;
@@ -1875,7 +1879,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
    (data-typing is set by the shell: a :has() here made every change in a
    lesson restyle the whole screen). */
 .lh-mobile .lh-tab-screen {
-	height: calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
+	height: calc(100dvh - var(--lh-tabbar-height) - env(safe-area-inset-bottom));
 }
 .lh-mobile[data-typing] .lh-mobile-tabbar {
 	transform: translateY(110%);
@@ -1889,8 +1893,8 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
    (no backdrop blur to recompute every frame). */
 .lh-tab-pill {
 	position: absolute;
-	top: 0.375rem;
-	bottom: calc(0.375rem + env(safe-area-inset-bottom));
+	top: var(--lh-tabbar-inset);
+	bottom: calc(var(--lh-tabbar-inset) + env(safe-area-inset-bottom));
 	left: 0;
 	width: calc(100% / 3);
 	pointer-events: none;
@@ -1901,7 +1905,8 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 .lh-tab-pill::before {
 	content: "";
 	position: absolute;
-	inset: 0 1.25rem;
+	/* The same margin on every side. */
+	inset: 0 var(--lh-tabbar-inset);
 	border-radius: 1rem;
 	background: var(--accent);
 }
@@ -1909,6 +1914,8 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
 	contain: layout paint;
 }
 .lh-mobile .lh-tab {
+	/* The bar's top border counts toward its height. */
+	height: calc(var(--lh-tabbar-height) - 1px);
 	position: relative;
 	z-index: 1;
 	-webkit-tap-highlight-color: transparent;
